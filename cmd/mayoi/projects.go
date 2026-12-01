@@ -1305,6 +1305,22 @@ func railLinesWidth(h *desktop, p *palette) float32 {
 	return w
 }
 
+// workTreeActivityAt returns the latest real activity time of a local
+// work tree: its HEAD commit time, or the newest modified file's mtime.
+func workTreeActivityAt(head time.Time, st *git.Status) time.Time {
+	act := head
+	if st != nil {
+		for _, e := range st.Entries {
+			if info, err := os.Stat(e.Path); err == nil {
+				if mt := info.ModTime(); mt.After(act) {
+					act = mt
+				}
+			}
+		}
+	}
+	return act
+}
+
 // railWhen is when a project last moved, as its row has room for it: the
 // minute, today's hour and minute, yesterday, or the date.
 func railWhen(at, now time.Time) string {
@@ -1354,16 +1370,17 @@ func (f *frame) railChanges(h *desktop) int {
 	// Reuse the active project's live Git status when it is fresher than any
 	// background fetch, instead of spawning a duplicate git status/diff every
 	// rail tick.
-	if h == f.active && !due && h.a.git.repo != nil && h.a.git.status != nil && !h.activityAt.IsZero() &&
+	if h == f.active && !due && h.a.git.repo != nil && h.a.git.status != nil && (!h.activityAt.IsZero() || !h.a.git.activityAt.IsZero()) &&
 		!h.a.git.read.IsZero() && !h.fetchedAt.After(h.a.git.read) {
 		st := h.a.git.status
-		staleActive := h.changes != len(st.Entries) || h.ahead != st.Ahead || h.behind != st.Behind
+		staleActive := h.changes != len(st.Entries) || h.ahead != st.Ahead || h.behind != st.Behind ||
+			(!h.a.git.activityAt.IsZero() && !h.activityAt.Equal(h.a.git.activityAt))
 		if opened || staleActive || time.Since(h.changesAt) >= railChangesEvery {
 			h.changes, h.ahead, h.behind = len(st.Entries), st.Ahead, st.Behind
 			h.hasRepo, h.repoDir, h.repoAt = true, dir, time.Now()
 			h.changesAt = time.Now()
-			if h.a.railOpAt.After(h.activityAt) {
-				h.activityAt = h.a.railOpAt
+			if !h.a.git.activityAt.IsZero() {
+				h.activityAt = h.a.git.activityAt
 			}
 			if h.changesBusy {
 				h.changesBusy = false
@@ -1410,16 +1427,7 @@ func (f *frame) railChanges(h *desktop) int {
 			st, _ = r.Status()
 			// What the project last moved: its last commit, or a file of
 			// its work tree changed since, which says it was worked on.
-			act = r.HeadTime()
-			if st != nil {
-				for _, e := range st.Entries {
-					if info, err := os.Stat(e.Path); err == nil {
-						if mt := info.ModTime(); mt.After(act) {
-							act = mt
-						}
-					}
-				}
-			}
+			act = workTreeActivityAt(r.HeadTime(), st)
 			if dueLines {
 				linesAt = time.Now()
 				if num, err := r.WorkNumstat(); err == nil {

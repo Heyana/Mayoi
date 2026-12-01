@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Switching projects or refocusing the window no longer resets a project's activity time to "just now" in the project rail.
 - Opening, reloading, wrapping, and editing very large or long non-ASCII files no longer freezes the editor.
 - Continuing to edit an already-modified file updates `+/−` line counts in Source Control, the project rail, and **All Worktree Changes**.
 - Active project edits and commits immediately refresh the project rail's activity time, sorting, and Recent Commits stats.

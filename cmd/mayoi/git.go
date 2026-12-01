@@ -66,6 +66,11 @@ type gitState struct {
 	// changed; read is when it was read last.
 	statusRead bg.Refresher[*git.Repo]
 	read       time.Time
+	// headTime caches the committer time of headOf, and activityAt is the
+	// latest real repository activity (HEAD commit or changed file mtime).
+	headTime   time.Time
+	headOf     string
+	activityAt time.Time
 
 	// meta is when the files Git changes as HEAD moves last changed, and
 	// checked when the app last looked; metaRead looks in the background.
@@ -326,6 +331,7 @@ func (a *gitContext) refreshGit() {
 	// The lines of the changed files are counted again once the status
 	// changes or a file save/Git operation marks workStatStale.
 	prevSt, prevStat := g.status, g.workStat
+	prevHeadTime, prevHeadOf := g.headTime, g.headOf
 	recountStat := g.workStatStale
 	g.workStatStale = false
 	bg.Go(func() {
@@ -342,6 +348,8 @@ func (a *gitContext) refreshGit() {
 		var worktrees []git.Worktree
 		var worktreesErr error
 		var readWorktrees bool
+		headTime, headOf := prevHeadTime, prevHeadOf
+		var act time.Time
 		worktreesOf0 := worktreesOf
 		readGit(func() {
 			st, err = r.Status()
@@ -351,6 +359,14 @@ func (a *gitContext) refreshGit() {
 				} else {
 					workStat = prevStat
 				}
+			}
+			if err == nil && local {
+				if st.Head == "" {
+					headTime, headOf = time.Time{}, ""
+				} else if st.Head != headOf || headTime.IsZero() {
+					headTime, headOf = r.HeadTime(), st.Head
+				}
+				act = workTreeActivityAt(headTime, st)
 			}
 			refs, _ = r.Refs()
 			// The stash is listed only while its ref is there.
@@ -389,6 +405,9 @@ func (a *gitContext) refreshGit() {
 				return
 			}
 			a.setStatus(st)
+			if local {
+				g.headTime, g.headOf, g.activityAt = headTime, headOf, act
+			}
 			if !maps.Equal(g.workStat, workStat) {
 				g.workStat = workStat
 				if a.app != nil && a.git == &a.app.git {

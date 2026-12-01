@@ -2475,6 +2475,48 @@ func TestRailUpdatesLineStatsAndActivityOnRepeatedEdits(t *testing.T) {
 	}
 }
 
+// Switching to a project or running gitChanged without real edits must
+// preserve its real commit/worktree activity time instead of bumping it to now.
+func TestRailActivateDoesNotBumpActivityTime(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "aged-repo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	twoDaysAgo := time.Now().Add(-48 * time.Hour).Truncate(time.Second)
+	gitAt(t, dir, twoDaysAgo, "init", "-q", "-b", "main")
+	writeLines(t, filepath.Join(dir, "main.go"), 3)
+	gitAt(t, dir, twoDaysAgo, "add", "main.go")
+	gitAt(t, dir, twoDaysAgo, "commit", "-q", "-m", "initial")
+
+	other := workspaceFixture(t)
+	f, tabs, tt := railFixture(t, dir, other)
+	deadline := time.Now().Add(5 * time.Second)
+	for (tabs[0].activityAt.IsZero() || tabs[0].a.git.status == nil) && time.Now().Before(deadline) {
+		step(tt)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if tabs[0].activityAt.IsZero() {
+		t.Fatal("activityAt was not populated")
+	}
+	if time.Since(tabs[0].activityAt) < 24*time.Hour {
+		t.Fatalf("initial activityAt too recent: %v (want ~%v)", tabs[0].activityAt, twoDaysAgo)
+	}
+
+	// Switch away and click back onto the aged repo, which triggers gitChanged.
+	f.activate(tabs[1])
+	step(tt)
+	f.activate(tabs[0])
+	deadline = time.Now().Add(3 * time.Second)
+	for (tabs[0].a.git.statusRead.Stale() || tabs[0].a.git.statusRead.Running() || tabs[0].changesAt.IsZero()) && time.Now().Before(deadline) {
+		step(tt)
+		time.Sleep(5 * time.Millisecond)
+	}
+	step(tt)
+	if time.Since(tabs[0].activityAt) < 24*time.Hour {
+		t.Fatalf("activating project bumped activityAt to %v, want ~%v", tabs[0].activityAt, twoDaysAgo)
+	}
+}
+
 // Updating refs (e.g. git push in a terminal) triggers gitChanged via tookGitMeta.
 func TestTookGitMetaRefsInvalidatesStatus(t *testing.T) {
 	hs := newHarness(t, true)
