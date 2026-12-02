@@ -692,7 +692,22 @@ func (a *app) setPreview(d *editor, on bool) {
 		a.focusTab(t)
 	}
 	a.rememberMarkdownMode(d)
+	a.rememberPreviewMode(d)
 	a.rememberTabs()
+}
+
+// rememberPreviewMode keeps whether a non-Markdown previewable file
+// (HTML, SVG, CSV/TSV, Mermaid) last showed in preview mode, so reopening
+// it restores the same view.
+func (a *app) rememberPreviewMode(d *editor) {
+	doc := d.document
+	if doc.path == "" || isMarkdown(doc) || !canPreview(doc) {
+		return
+	}
+	if a.window.PreviewModes == nil {
+		a.window.PreviewModes = map[string]bool{}
+	}
+	a.window.PreviewModes[doc.path] = d.preview != nil
 }
 
 // setMarkdownOpen has Markdown files, .mdx included, open as their source,

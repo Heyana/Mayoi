@@ -347,10 +347,11 @@ type diffView struct {
 	wrapGen  int
 
 	files []*diffFile
-	// preview shows the one Markdown file of the diff as the document it
-	// is, in place of its lines, and markdown is its view. markdownDoc is
-	// held when the preview owns a transient document not in app.docs.
+	// preview shows the previewable file of the diff rendered as its
+	// document in place of its lines, and markdown is its viewer.
+	// markdownDoc is held when the preview owns a transient document.
 	preview     bool
+	wantPreview bool // stays true while preview mode is toggled on across file switches
 	markdown    *viewer
 	markdownDoc *document
 	// previewWait is set when a preview was asked for before the file of
@@ -698,8 +699,9 @@ func (v *diffView) same(o *diffView) bool {
 	return v.commit.key() == o.commit.key()
 }
 
-// stopMarkdown closes the Markdown preview viewer and any transient document it owns.
-func (v *diffView) stopMarkdown() {
+// stopPreviewViewer closes the active preview viewer and any transient
+// document it owns while preserving wantPreview across file switches.
+func (v *diffView) stopPreviewViewer() {
 	if v.markdown != nil {
 		v.markdown.stop()
 		v.markdown = nil
@@ -711,6 +713,13 @@ func (v *diffView) stopMarkdown() {
 		v.markdownDoc = nil
 	}
 	v.preview = false
+}
+
+// stopMarkdown closes the preview viewer and exits sticky preview mode.
+func (v *diffView) stopMarkdown() {
+	v.stopPreviewViewer()
+	v.wantPreview = false
+	v.previewWait = false
 }
 
 // stop lets go of the highlighters and the editors of the sides edited.
@@ -816,6 +825,9 @@ func (a *app) openChangesTab(focus bool, roots ...string) *diffView {
 	at := min(col.active+1, len(col.tabs))
 	v := newDiffView(parseDiffLayout(a.settings.DiffLayout))
 	v.repoRoot, v.worktree = root, a.diffWorktreeName(root)
+	if a.window.DiffPreview {
+		v.wantPreview, v.previewWait = true, true
+	}
 	a.addTab(col, at, &colTab{diff: v})
 	a.activate(col, at, focus)
 	return v
@@ -1378,8 +1390,10 @@ func (a *app) refreshDiffFile(v *diffView, f *diffFile) bool {
 			}
 			// A preview waits for the file's text, and one open keeps it as
 			// the diff reads it again.
-			if v.previewWait && !v.preview {
-				a.toggleDiffPreview(v)
+			if (v.previewWait || v.wantPreview) && !v.preview {
+				if pf := previewFile(v); pf != nil && pf == f {
+					a.openDiffPreview(v, pf, false)
+				}
 			} else if v.preview && v.markdownDoc != nil && !v.markdownDoc.dirty() {
 				text := f.new.text
 				if text == "" && f.letter == 'D' {
@@ -2540,15 +2554,33 @@ func diffDefaultPath(v *diffView) string {
 	return ""
 }
 
-// toggleDiffPreview shows the Markdown file of a diff as the document it
-// is, rendered and scrolled on its own, or its lines again.
+// toggleDiffPreview toggles preview mode for a diff tab, persisting the
+// preference so subsequent previewable files in the diff stay in preview.
 func (a *app) toggleDiffPreview(v *diffView) {
 	if v.preview {
 		v.stopMarkdown()
+		if v.commit == nil {
+			a.window.DiffPreview = false
+		}
+		a.rememberTabs()
 		a.invalidate()
 		return
 	}
 	f := previewFile(v)
+	if f == nil {
+		return
+	}
+	v.wantPreview = true
+	if v.commit == nil {
+		a.window.DiffPreview = true
+	}
+	a.openDiffPreview(v, f, true)
+	a.rememberTabs()
+}
+
+// openDiffPreview builds the preview viewer for f inside diff v. When
+// notifyEmpty is true, an empty or binary file reports a toast.
+func (a *app) openDiffPreview(v *diffView, f *diffFile, notifyEmpty bool) {
 	if f == nil {
 		return
 	}
@@ -2562,7 +2594,9 @@ func (a *app) toggleDiffPreview(v *diffView) {
 	}
 	if doc == nil {
 		if f.binary {
-			a.tell(note{message: locales.PreviewEmpty()})
+			if notifyEmpty {
+				a.tell(note{message: locales.PreviewEmpty()})
+			}
 			return
 		}
 		text := f.new.text
@@ -2577,7 +2611,9 @@ func (a *app) toggleDiffPreview(v *diffView) {
 				a.invalidate()
 				return
 			}
-			a.tell(note{message: locales.PreviewEmpty()})
+			if notifyEmpty {
+				a.tell(note{message: locales.PreviewEmpty()})
+			}
 			return
 		}
 		a.nextID++

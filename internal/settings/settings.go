@@ -398,6 +398,12 @@ type Session struct {
 	// "live", "reading", or none for its source. A file opens that way
 	// again, a replaced preview tab as by a click on another file.
 	MarkdownModes map[string]string `json:"markdownModes,omitempty"`
+	// PreviewModes remembers whether non-Markdown previewable files
+	// (HTML, SVG, CSV/TSV, Mermaid) last showed in preview mode, by path.
+	PreviewModes map[string]bool `json:"previewModes,omitempty"`
+	// DiffPreview remembers whether single-file diff tabs show previewable
+	// files in preview mode by default.
+	DiffPreview bool `json:"diffPreview,omitempty"`
 }
 
 // ReviewNote is a review comment on lines of a file, as the settings keep

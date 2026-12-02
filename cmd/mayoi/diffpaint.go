@@ -140,15 +140,15 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 	// The one previewable file of a diff shows rendered as its document.
 	if vv := v.markdown; v.preview && vv != nil {
 		if v.reveal != nil && (v.reveal.path == "" || v.reveal.path != vv.doc.path) {
-			v.stopMarkdown()
+			v.stopPreviewViewer()
 		} else if f := previewFile(v); f != nil && f.path == vv.doc.path {
 			ui.Column(c).Fill().Background(p.editor).Children(func() {
 				a.viewerView(c, vv, filepath.Base(vv.doc.path))
 			})
 			return
 		} else {
-			// Another file shows now: its lines, not the one left.
-			v.stopMarkdown()
+			// Another file shows now: drop the old viewer while keeping wantPreview.
+			v.stopPreviewViewer()
 		}
 	}
 	lineH, charW := f.lineH, f.charW
@@ -164,6 +164,17 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 		v.commit.lines = card.lines
 	}
 	a.layoutRows(v, l)
+	if v.wantPreview && !v.preview {
+		if f := previewFile(v); f != nil {
+			a.openDiffPreview(v, f, false)
+			if vv := v.markdown; v.preview && vv != nil {
+				ui.Column(c).Fill().Background(p.editor).Children(func() {
+					a.viewerView(c, vv, filepath.Base(vv.doc.path))
+				})
+				return
+			}
+		}
+	}
 	rows := v.rows
 	wrap := v.built.wrap
 	widest := 0

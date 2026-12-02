@@ -205,24 +205,57 @@ func TestDiffPreviewsHTMLSVGAndCSV(t *testing.T) {
 		t.Fatal("view.togglePreview did not close HTML diff preview")
 	}
 
-	// SVG diff preview.
+	// SVG diff preview turns sticky preview on.
 	hs.a.showChanges(diffTarget{path: svgPath, base: diffIndex}, true)
 	hs.settle()
 	hs.a.run("view.togglePreview")
 	hs.settle()
-	if !v.preview || v.markdown == nil || v.markdown.src == nil {
-		t.Fatalf("SVG diff preview did not render: preview=%v viewer=%+v", v.preview, v.markdown)
+	if !v.preview || !v.wantPreview || !hs.a.window.DiffPreview || v.markdown == nil || v.markdown.src == nil {
+		t.Fatalf("SVG diff preview did not render/persist: preview=%v want=%v win=%v viewer=%+v", v.preview, v.wantPreview, hs.a.window.DiffPreview, v.markdown)
 	}
 
-	// Switching to CSV stops the SVG preview; toggling opens CSV table preview.
+	// Switching to CSV automatically keeps preview mode active for the new file.
 	hs.a.showChanges(diffTarget{path: csvPath, base: diffIndex}, true)
 	hs.settle()
-	if v.preview {
-		t.Fatal("switching diff file should stop previous preview")
+	if !v.preview || v.markdown == nil || v.markdown.web == nil || v.markdown.web.kind != webPreviewCSV || v.markdown.web.rows != 2 || v.markdown.web.cols != 2 {
+		t.Fatalf("CSV diff preview did not persist across file switch: preview=%v viewer=%+v", v.preview, v.markdown)
+	}
+
+	// Switching to a non-previewable file shows diff lines without clearing
+	// the sticky preference; switching back to HTML re-enters preview.
+	goPath := hs.path("main.go")
+	if err := os.WriteFile(goPath, []byte("package main\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hs.settleGit()
+	hs.a.showChanges(diffTarget{path: goPath, base: diffIndex}, true)
+	hs.settle()
+	if v.preview || !v.wantPreview {
+		t.Fatalf("non-previewable file should show diff lines while keeping wantPreview: preview=%v want=%v", v.preview, v.wantPreview)
+	}
+	hs.a.showChanges(diffTarget{path: htmlPath, base: diffIndex}, true)
+	hs.settle()
+	if !v.preview || v.markdown == nil || v.markdown.doc.path != htmlPath {
+		t.Fatalf("switching back to HTML should auto-resume preview: preview=%v viewer=%+v", v.preview, v.markdown)
+	}
+
+	// Editor tab preview persistence across close/reopen via PreviewModes.
+	hs.a.openFile(htmlPath, true)
+	hs.settle()
+	ed := hs.a.activeEditor()
+	if ed == nil {
+		t.Fatal("html editor tab did not open")
 	}
 	hs.a.run("view.togglePreview")
 	hs.settle()
-	if !v.preview || v.markdown == nil || v.markdown.web == nil || v.markdown.web.kind != webPreviewCSV || v.markdown.web.rows != 2 || v.markdown.web.cols != 2 {
-		t.Fatalf("CSV diff preview failed: preview=%v viewer=%+v", v.preview, v.markdown)
+	if ed.preview == nil || !hs.a.window.PreviewModes[htmlPath] {
+		t.Fatalf("HTML editor preview was not remembered: preview=%v map=%v", ed.preview, hs.a.window.PreviewModes)
+	}
+	hs.a.closeTab(hs.a.activeTab(), nil, nil)
+	hs.settle()
+	hs.a.openFile(htmlPath, true)
+	hs.settle()
+	if ed2 := hs.a.activeEditor(); ed2 == nil || ed2.preview == nil {
+		t.Fatalf("reopened HTML tab did not restore preview mode")
 	}
 }

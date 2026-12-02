@@ -316,6 +316,8 @@ func (a *app) openFileIn(col *column, at int, path string, focus bool) {
 		if mode == "reading" && !a.openingText {
 			a.setPreview(t.ed, true)
 		}
+	} else if canPreview(t.ed.document) && !a.openingText && a.window.PreviewModes[path] {
+		a.setPreview(t.ed, true)
 	}
 }
 
@@ -1016,6 +1018,7 @@ func (a *app) rememberTabs() {
 					}
 				}
 				ts.Full, ts.ScrollY = v.full, v.scroll.Y
+				ts.Preview = v.preview || v.wantPreview
 				ts.Wrap = a.ownWrap(v.wrap, v.wrapGen)
 				if s := v.shown; s != nil {
 					ts.Shown, ts.ShownStaged = s.path, s.base == diffStaged
@@ -1106,6 +1109,9 @@ func (a *app) restoreExpanded(rels []string) {
 func (a *app) restoreTab(t *colTab, ts settings.Tab) {
 	if v := t.diff; v != nil {
 		v.full, v.scroll.Y = ts.Full, ts.ScrollY
+		if ts.Preview || (v.commit == nil && a.window.DiffPreview) {
+			v.wantPreview, v.previewWait = true, true
+		}
 		if ts.Shown != "" {
 			base := diffIndex
 			switch {

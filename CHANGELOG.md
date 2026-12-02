@@ -6,7 +6,7 @@ needs a `## <version>` section here, or its build fails.
 ## Unreleased
 
 - Added **Compact View** (`view.compact`) and responsive narrow-width layout: in half-screen or narrow windows, the project rail and sidebar expand to fill the window while collapsing the right editor/diff area and keeping open tabs intact.
-- HTML files (`.html`, `.htm`) now support live preview with local CSS, JS and image assets (`⇧⌘V`), in both editor tabs and single-file diffs.
+- HTML files (`.html`, `.htm`) now support live preview with local CSS, JS and image assets (`⇧⌘V`), in both editor tabs and single-file diffs, with preview state persisted across file switches and restarts.
 - SVG previews render in an interactive WebView on desktop with full CSS, text, filters, zoom and pan, including in single-file diffs.
 - CSV and TSV files now preview as sortable, filterable tables (`⇧⌘V`), in both editor tabs and single-file diffs.
 - PDF, audio (`.mp3`, `.wav`, `.flac`, etc.), font (`.ttf`, `.otf`, `.woff2`), and ICO/AVIF/HEIC/TIFF files open in inline preview tabs.
