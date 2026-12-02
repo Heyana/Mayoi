@@ -43,6 +43,7 @@ type host interface {
 	confirmClose(name string, done func(choice int))
 	trash(path string) error
 	reveal(path string)
+	openDefault(path string) error
 	// copyFiles puts files on the clipboard, as the Finder copies them,
 	// and clipboardFiles are the local files the clipboard has.
 	copyFiles(paths []string) error

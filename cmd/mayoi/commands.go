@@ -56,6 +56,7 @@ func (a *app) commandsIn(t locales.Messages) []command {
 		{"file.copyPath", t.CmdFileCopyPath(), "", func() { a.copyActivePath(false) }},
 		{"file.copyRelativePath", t.CmdFileCopyRelativePath(), "", func() { a.copyActivePath(true) }},
 		{"file.reveal", revealActiveLabel(t), "", a.revealActive},
+		{"file.openDefault", t.CmdFileOpenDefault(), "", a.openDefaultActive},
 		{"file.rename", t.CmdFileRename(), "", a.renameActive},
 		{"file.close", t.CmdFileClose(), "CmdOrCtrl+W", a.closeActive},
 		{"file.reopenClosed", t.CmdFileReopenClosed(), "Shift+CmdOrCtrl+T", a.reopenClosed},
@@ -496,6 +497,10 @@ func (a *app) imageZoom(by int) {
 		return
 	}
 	if v := a.activeViewer(); v != nil && v.markdown == nil && v.video == nil {
+		if v.web != nil && v.web.wv != nil {
+			v.web.zoomWebView(by)
+			return
+		}
 		v.zoomBy(by)
 	}
 }

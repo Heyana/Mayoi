@@ -272,7 +272,7 @@ func (a *app) openFileIn(col *column, at int, path string, focus bool) {
 	if remote.Is(path) {
 		path = remote.Clean(path)
 	}
-	if isImage(path) || isVideo(path) {
+	if isViewerFile(path) {
 		a.openImage(col, at, path, focus)
 		return
 	}
@@ -403,9 +403,14 @@ func (a *app) openImage(col *column, at int, path string, focus bool) {
 		a.fail("%s", locales.FailOpen(filepath.Base(path), err.Error()))
 		return
 	}
-	v := newImageViewer(path)
-	if isVideo(path) {
+	var v *viewer
+	switch {
+	case isVideo(path):
 		v = newVideoViewer(path)
+	case webViewerKind(path) != webPreviewNone:
+		v = newWebViewer(path, webViewerKind(path))
+	default:
+		v = newImageViewer(path)
 	}
 	a.loadImage(v)
 	if a.tree != nil {
@@ -754,6 +759,13 @@ func (a *app) splitRight() {
 			a.activate(nc, 0, true)
 			return
 		}
+		if t.view.web != nil {
+			v := newWebViewer(t.view.path, t.view.web.kind)
+			a.loadWebFile(v)
+			a.addTab(nc, 0, &colTab{view: v})
+			a.activate(nc, 0, true)
+			return
+		}
 		// The same picture, fitted afresh.
 		v := newImageViewer(t.view.path)
 		v.src, v.w, v.h, v.size, v.err, v.loaded = t.view.src, t.view.w, t.view.h, t.view.size, t.view.err, t.view.loaded
@@ -825,10 +837,15 @@ func (a *app) splitRight() {
 		// The preview again, where the preview is: its text is not
 		// scrolled behind it.
 		ed.preview = newPreviewViewer(ed.document)
-		if p.markdown != nil {
+		switch {
+		case p.markdown != nil:
 			m := &markdownPreview{}
 			m.sync.want, m.sync.placing = p.markdown.sync.top, true
 			ed.preview.markdown = m
+		case p.web != nil && p.web.kind == webPreviewHTML:
+			ed.preview.web = &webPreview{kind: webPreviewHTML}
+		case p.web != nil && p.web.kind == webPreviewCSV:
+			ed.preview.web = &webPreview{kind: webPreviewCSV}
 		}
 	}
 	a.addTab(nc, 0, &colTab{ed: ed})

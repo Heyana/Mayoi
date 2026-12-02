@@ -52,6 +52,9 @@ type fakeHost struct {
 	trashed   []string
 	// revealed are the paths asked to show in the Finder.
 	revealed []string
+	// openedDefault are the paths asked to open in the default app.
+	openedDefault  []string
+	openDefaultErr error
 	// others are the folders other windows have open, and windows those
 	// asked to open in a window of their own.
 	others  []string
@@ -98,7 +101,11 @@ func (h *fakeHost) trash(path string) error {
 	h.trashed = append(h.trashed, path)
 	return os.RemoveAll(path)
 }
-func (h *fakeHost) reveal(path string)    { h.revealed = append(h.revealed, path) }
+func (h *fakeHost) reveal(path string) { h.revealed = append(h.revealed, path) }
+func (h *fakeHost) openDefault(path string) error {
+	h.openedDefault = append(h.openedDefault, path)
+	return h.openDefaultErr
+}
 func (h *fakeHost) setTitle(title string) { h.title = title }
 func (h *fakeHost) copyFiles(paths []string) error {
 	h.clipboard = paths

@@ -250,6 +250,12 @@ func (h *desktop) reveal(path string) {
 		mygo.Shell.ShowItemInFolder(path)
 	}
 }
+func (h *desktop) openDefault(path string) error {
+	if remote.Is(path) {
+		return nil
+	}
+	return mygo.Shell.OpenPath(path)
+}
 func (h *desktop) copyFiles(paths []string) error {
 	return mygo.Clipboard.WriteFiles(paths...)
 }

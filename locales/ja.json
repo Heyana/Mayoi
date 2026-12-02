@@ -2026,5 +2026,16 @@
   "projectInfoChanged": "{count, plural, other {# 個の変更ファイル}}",
   "projectInfoRefresh": "再読み込み",
   "projectInfoCopyPath": "パスをコピー",
-  "projectInfoCopied": "パスをコピーしました"
+  "projectInfoCopied": "パスをコピーしました",
+  "audioLabel": "音声 {name}",
+  "cmdFileOpenDefault": "アクティブなファイルをデフォルトのアプリで開く",
+  "errFileTooLarge": "ファイルが大きすぎるためプレビューできません",
+  "fontLabel": "フォント {name}",
+  "openInDefaultApp": "デフォルトのアプリで開く",
+  "pdfLabel": "PDF {name}",
+  "previewHTML": "HTML プレビュー",
+  "previewRowsCols": "{rows, plural, other {# 行}} · {cols, plural, other {# 列}}",
+  "previewSVG": "SVG プレビュー",
+  "previewTable": "テーブルプレビュー",
+  "reloadPreview": "プレビューを再読み込み"
 }

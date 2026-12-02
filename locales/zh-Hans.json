@@ -2026,5 +2026,16 @@
   "projectInfoChanged": "{count, plural, other {# 个更改文件}}",
   "projectInfoRefresh": "重新读取",
   "projectInfoCopyPath": "复制路径",
-  "projectInfoCopied": "已复制路径"
+  "projectInfoCopied": "已复制路径",
+  "audioLabel": "音频 {name}",
+  "cmdFileOpenDefault": "在默认应用中打开活动文件",
+  "errFileTooLarge": "文件过大，无法预览",
+  "fontLabel": "字体 {name}",
+  "openInDefaultApp": "在默认应用中打开",
+  "pdfLabel": "PDF {name}",
+  "previewHTML": "HTML 预览",
+  "previewRowsCols": "{rows, plural, other {# 行}} · {cols, plural, other {# 列}}",
+  "previewSVG": "SVG 预览",
+  "previewTable": "表格预览",
+  "reloadPreview": "重新加载预览"
 }

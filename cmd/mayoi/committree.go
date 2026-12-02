@@ -307,6 +307,9 @@ func (a *app) commitTreeRowUI(c *ui.Context, v *diffView, i int, r commitTreeRow
 			if m.Item(revealLabel()).Disabled(e.X == 'D' || remote.Is(e.Path)).Chosen() {
 				*action = func() { a.host.reveal(e.Path) }
 			}
+			if m.Item(locales.OpenInDefaultApp()).Disabled(e.X == 'D' || remote.Is(e.Path)).Chosen() {
+				*action = func() { a.openDefault(e.Path) }
+			}
 			if m.Item(locales.CopyPath()).Chosen() {
 				a.services.WriteClipboard(e.Path)
 			}
@@ -511,6 +514,9 @@ func (a *gitContext) scmCommitFile(c *ui.Context, i int, r scmRow, action *func(
 			}
 			if m.Item(revealLabel()).Disabled(r.e.X == 'D' || remote.Is(r.e.Path)).Chosen() {
 				*action = func() { a.app.host.reveal(r.e.Path) }
+			}
+			if m.Item(locales.OpenInDefaultApp()).Disabled(r.e.X == 'D' || remote.Is(r.e.Path)).Chosen() {
+				*action = func() { a.app.openDefault(r.e.Path) }
 			}
 			if m.Item(locales.CopyPath()).Chosen() {
 				a.app.services.WriteClipboard(r.e.Path)
