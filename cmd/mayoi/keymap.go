@@ -563,7 +563,15 @@ func (a *app) openDefault(path string) {
 // openDefaultActive opens the file of the tab shown in the system's
 // default application.
 func (a *app) openDefaultActive() {
-	a.openDefault(a.activeFile())
+	if path := a.activeFile(); path != "" {
+		a.openDefault(path)
+		return
+	}
+	if t := a.activeTab(); t != nil && t.diff != nil {
+		if path := diffDefaultPath(t.diff); path != "" {
+			a.openDefault(path)
+		}
+	}
 }
 
 // renameActive asks for a new name for the file of the document shown.

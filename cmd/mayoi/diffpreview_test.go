@@ -158,3 +158,71 @@ func TestDiffPreviewReadsTheCommitNotTheOpenDocument(t *testing.T) {
 		t.Fatalf("the preview kept %q after the diff read again", got)
 	}
 }
+
+// Single-file diffs preview HTML, SVG, and CSV files via view.togglePreview
+// and expose Open in Default App.
+func TestDiffPreviewsHTMLSVGAndCSV(t *testing.T) {
+	hs := newHarness(t, false)
+	hs.a.settings.DiffFiles = "one"
+	hs.gitRepo()
+	htmlPath := hs.path("page.html")
+	svgPath := hs.path("icon.svg")
+	csvPath := hs.path("data.csv")
+	if err := os.WriteFile(htmlPath, []byte("<!doctype html><html><body><h1>Diff HTML</h1></body></html>"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(svgPath, []byte(`<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="#3498db"/></svg>`), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(csvPath, []byte("name,val\nalpha,1\nbeta,2\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	hs.settleGit()
+
+	// HTML diff preview + toggle via view.togglePreview + Open in Default App.
+	hs.a.showChanges(diffTarget{path: htmlPath, base: diffIndex}, true)
+	hs.settle()
+	v := hs.a.activeTab().diff
+	if f := previewFile(v); f == nil || f.path != htmlPath {
+		t.Fatalf("previewFile(html) = %v, want %s", f, htmlPath)
+	}
+	hs.a.run("view.togglePreview")
+	hs.settle()
+	if !v.preview || v.markdown == nil || v.markdown.web == nil || v.markdown.web.kind != webPreviewHTML || v.markdown.web.url == "" {
+		t.Fatalf("HTML diff preview did not initialize: preview=%v viewer=%+v", v.preview, v.markdown)
+	}
+	if hs.a.activeViewer() != v.markdown {
+		t.Fatalf("activeViewer() did not return diff preview viewer")
+	}
+	hs.a.run("file.openDefault")
+	fh := hs.a.host.(*fakeHost)
+	if len(fh.openedDefault) != 1 || fh.openedDefault[0] != htmlPath {
+		t.Fatalf("file.openDefault on diff opened %v, want [%s]", fh.openedDefault, htmlPath)
+	}
+	hs.a.run("view.togglePreview")
+	hs.settle()
+	if v.preview {
+		t.Fatal("view.togglePreview did not close HTML diff preview")
+	}
+
+	// SVG diff preview.
+	hs.a.showChanges(diffTarget{path: svgPath, base: diffIndex}, true)
+	hs.settle()
+	hs.a.run("view.togglePreview")
+	hs.settle()
+	if !v.preview || v.markdown == nil || v.markdown.src == nil {
+		t.Fatalf("SVG diff preview did not render: preview=%v viewer=%+v", v.preview, v.markdown)
+	}
+
+	// Switching to CSV stops the SVG preview; toggling opens CSV table preview.
+	hs.a.showChanges(diffTarget{path: csvPath, base: diffIndex}, true)
+	hs.settle()
+	if v.preview {
+		t.Fatal("switching diff file should stop previous preview")
+	}
+	hs.a.run("view.togglePreview")
+	hs.settle()
+	if !v.preview || v.markdown == nil || v.markdown.web == nil || v.markdown.web.kind != webPreviewCSV || v.markdown.web.rows != 2 || v.markdown.web.cols != 2 {
+		t.Fatalf("CSV diff preview failed: preview=%v viewer=%+v", v.preview, v.markdown)
+	}
+}

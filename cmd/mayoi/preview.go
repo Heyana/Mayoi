@@ -57,6 +57,11 @@ func isViewerFile(p string) bool {
 	return isImage(p) || isVideo(p) || isAudio(p) || isPDF(p) || isFont(p) || isWebImage(p)
 }
 
+func isDiffPreviewablePath(p string) bool {
+	ext := strings.ToLower(filepath.Ext(p))
+	return isMarkdownPath(p) || isHTMLPath(p) || ext == ".svg" || isCSVPath(p) || ext == ".mmd" || ext == ".mermaid"
+}
+
 func previewMIME(p string) string {
 	switch strings.ToLower(filepath.Ext(p)) {
 	case ".html", ".htm":
@@ -471,7 +476,7 @@ func (a *app) followHTML(v *viewer) {
 	}
 	update := func() {
 		v.wait = nil
-		if !slices.Contains(a.docs, d) {
+		if !d.transient && !slices.Contains(a.docs, d) {
 			return
 		}
 		v.version = d.buf.Version()
@@ -545,7 +550,7 @@ func (a *app) followCSV(v *viewer) {
 	}
 	parse := func() {
 		v.wait = nil
-		if !slices.Contains(a.docs, d) {
+		if !d.transient && !slices.Contains(a.docs, d) {
 			return
 		}
 		v.version = d.buf.Version()

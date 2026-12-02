@@ -241,7 +241,7 @@ func (a *app) followSVG(v *viewer) {
 	}
 	parse := func() {
 		v.wait = nil
-		if !slices.Contains(a.docs, d) {
+		if !d.transient && !slices.Contains(a.docs, d) {
 			return
 		}
 		v.version = d.buf.Version()
@@ -280,7 +280,7 @@ func (a *app) followMermaid(v *viewer) {
 	}
 	draw := func() {
 		v.wait = nil
-		if !slices.Contains(a.docs, d) {
+		if !d.transient && !slices.Contains(a.docs, d) {
 			return
 		}
 		v.drawing = true
@@ -703,6 +703,12 @@ func (a *app) setMarkdownOpen(mode string) {
 
 // togglePreview switches between a document's source and rendered view.
 func (a *app) togglePreview() {
+	if t := a.activeTab(); t != nil && t.diff != nil {
+		if t.diff.preview || previewFile(t.diff) != nil {
+			a.toggleDiffPreview(t.diff)
+		}
+		return
+	}
 	if d := a.activeEditor(); d != nil && a.previewable(d.document) {
 		a.setPreview(d, d.preview == nil)
 		a.focusColumn()

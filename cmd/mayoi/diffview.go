@@ -2498,8 +2498,8 @@ func (a *app) undoDiff(v *diffView, redo bool) {
 }
 
 // previewFile is the file of a diff that shows as its document: the file
-// it shows when it shows one at a time, or else the one Markdown file it
-// lists, whichever asks for no choice between files.
+// it shows when it shows one at a time, or else the one previewable file
+// (Markdown, HTML, SVG, CSV/TSV, or Mermaid) it lists.
 func previewFile(v *diffView) *diffFile {
 	if v.built.one {
 		// The layout shows one file, the first until another is chosen.
@@ -2507,14 +2507,14 @@ func previewFile(v *diffView) *diffFile {
 		if i < 0 && len(v.files) > 0 {
 			i = 0
 		}
-		if i < 0 || !isMarkdownPath(v.files[i].path) {
+		if i < 0 || !isDiffPreviewablePath(v.files[i].path) {
 			return nil
 		}
 		return v.files[i]
 	}
 	var only *diffFile
 	for _, f := range v.files {
-		if !isMarkdownPath(f.path) {
+		if !isDiffPreviewablePath(f.path) {
 			continue
 		}
 		if only != nil {
@@ -2523,6 +2523,21 @@ func previewFile(v *diffView) *diffFile {
 		only = f
 	}
 	return only
+}
+
+// diffDefaultPath returns the local file path currently focused or shown
+// in a diff tab, for Open in Default App.
+func diffDefaultPath(v *diffView) string {
+	if f := v.shownFile(); f != nil && f.path != "" && !remote.Is(f.path) {
+		return f.path
+	}
+	if path, _ := v.lineAt(v.focusRow()); path != "" && !remote.Is(path) {
+		return path
+	}
+	if len(v.files) == 1 && v.files[0].path != "" && !remote.Is(v.files[0].path) {
+		return v.files[0].path
+	}
+	return ""
 }
 
 // toggleDiffPreview shows the Markdown file of a diff as the document it
@@ -2570,8 +2585,16 @@ func (a *app) toggleDiffPreview(v *diffView) {
 		doc.transient = true
 		v.markdownDoc = doc
 	}
-	v.markdown = newPreviewViewer(doc)
-	v.markdown.markdown = &markdownPreview{}
+	vv := newPreviewViewer(doc)
+	switch {
+	case isMarkdown(doc):
+		vv.markdown = &markdownPreview{}
+	case isHTML(doc):
+		vv.web = &webPreview{kind: webPreviewHTML}
+	case isCSV(doc):
+		vv.web = &webPreview{kind: webPreviewCSV}
+	}
+	v.markdown = vv
 	v.preview = true
 	v.previewWait = false
 	a.invalidate()
@@ -2851,8 +2874,19 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 			a.post(a.toggleCommitFiles)
 		}
 	}
-	if previewFile(v) != nil {
-		if button(iconFileText, locales.MarkdownModeReading(), v.preview).Clicked() {
+	if f := previewFile(v); f != nil {
+		if v.preview && v.markdown != nil && v.markdown.web != nil && v.markdown.web.kind == webPreviewHTML {
+			if button(iconRefresh, locales.ReloadPreview(), false).Clicked() {
+				v.markdown.web.reloadWebView()
+			}
+		}
+		icon, label := iconImage, a.withKey(locales.ShowPreview(), "view.togglePreview")
+		if isMarkdownPath(f.path) {
+			icon, label = iconFileText, a.withKey(locales.MarkdownModeReading(), "view.togglePreview")
+		} else if v.preview {
+			icon, label = iconFileCode, a.withKey(locales.ShowSource(), "view.togglePreview")
+		}
+		if button(icon, label, v.preview).Clicked() {
 			a.post(func() { a.toggleDiffPreview(v) })
 		}
 	}
@@ -2961,6 +2995,11 @@ func (a *app) diffButtons(c *ui.Context, t *colTab) {
 					a.beginDiffEdit(v, v.focusRow())
 				})
 			})
+		}
+	}
+	if path := diffDefaultPath(v); path != "" {
+		if button(iconExternal, locales.OpenInDefaultApp(), false).Clicked() {
+			a.post(func() { a.openDefault(path) })
 		}
 	}
 	act(iconOpenFile, locales.DiffOpenFile(), func() { a.openDiffFile(v) })

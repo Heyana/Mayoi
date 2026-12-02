@@ -180,6 +180,8 @@ func (a *app) activeViewer() *viewer {
 	case t == nil:
 	case t.view != nil:
 		return t.view
+	case t.diff != nil && t.diff.preview && t.diff.markdown != nil:
+		return t.diff.markdown
 	case t.ed != nil:
 		return t.ed.preview
 	}
