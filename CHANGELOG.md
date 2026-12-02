@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Added **Compact View** (`view.compact`) and responsive narrow-width layout: in half-screen or narrow windows, the project rail and sidebar expand to fill the window while collapsing the right editor/diff area and keeping open tabs intact.
 - Switching projects or refocusing the window no longer resets a project's activity time to "just now" in the project rail.
 - Opening, reloading, wrapping, and editing very large or long non-ASCII files no longer freezes the editor.
 - Continuing to edit an already-modified file updates `+/−` line counts in Source Control, the project rail, and **All Worktree Changes**.

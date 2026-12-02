@@ -73,6 +73,9 @@ type frame struct {
 	// railWidth is how wide the rail it drew is, for the names of its
 	// projects: the squares alone, or as wide as the longest name.
 	railWidth float32
+	// wideWidth and compactWidth remember the window's widths when toggling
+	// Compact View on and off.
+	wideWidth, compactWidth int
 	// railScroll keeps the rail's scroll position as the window switches
 	// projects, each of which builds its own tree.
 	railScroll ui.ScrollState
@@ -124,7 +127,7 @@ func (m *mayoi) newFrame(h *desktop) *frame {
 		key = fmt.Sprintf("main-%d", st.ID)
 	}
 	opts := mygo.WindowOptions{
-		Title: "Mayoi", Width: 1280, Height: 820, MinWidth: 640, MinHeight: 420,
+		Title: "Mayoi", Width: 1280, Height: 820, MinWidth: 420, MinHeight: 420,
 		StateKey:             key,
 		TitleBarStyle:        mygo.TitleBarHidden,
 		TitleBarHeight:       titleBarH,
@@ -585,6 +588,39 @@ func (h *desktop) closeProjectThen(done func()) {
 
 func (h *desktop) projectTabsChanged() { h.m.projectTabsChanged() }
 
+// resizeCompact adjusts the window's width when toggling Compact View,
+// remembering the wide and compact widths for the session.
+func (h *desktop) resizeCompact(compact bool) {
+	f := h.f
+	if f == nil || f.win == nil {
+		return
+	}
+	w, height := f.win.Size()
+	if compact {
+		if w > int(narrowAutoWithRail) {
+			f.wideWidth = w
+		}
+		target := f.compactWidth
+		if target <= 0 {
+			target = compactWindowW
+		}
+		if w > target {
+			f.win.SetSize(target, height)
+		}
+		return
+	}
+	if w <= int(narrowAutoWithRail) && w > 0 {
+		f.compactWidth = w
+	}
+	target := f.wideWidth
+	if target < 900 {
+		target = 1280
+	}
+	if w < target {
+		f.win.SetSize(target, height)
+	}
+}
+
 func (h *desktop) otherProjects() []*app {
 	if h.f == nil {
 		return nil
@@ -913,6 +949,9 @@ func (f *frame) railView(c *ui.Context, a *app) {
 	width := railWidthFor(names, counts)
 	if !compact {
 		width = max(width, min(railPad+subs, railMaxW))
+	}
+	if winW, _ := c.Size(); winW > 0 {
+		width = min(width, max(float32(railW), min(float32(railMaxW), winW-260)))
 	}
 	f.railWidth, a.railWidth = width, width
 	rail := ui.Column(c.Key("rail")).Width(width).Shrink(0).Background(railGround(p)).BorderWidth(0, 1, 0, 0).BorderColor(p.seam())

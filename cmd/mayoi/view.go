@@ -35,6 +35,14 @@ const (
 	// panelTitleW is the least width of a panel at a side that still
 	// shows its title, past the room its terminals and tools need.
 	panelTitleW = 300
+	// narrowAutoWithRail is the window width at or below which a window
+	// with project tabs automatically switches to the narrow layout so
+	// the project rail and sidebar stay spacious (e.g. half-screen).
+	narrowAutoWithRail float32 = 760
+	// narrowAutoNoRail is the auto-narrow threshold without project tabs.
+	narrowAutoNoRail float32 = 560
+	// compactWindowW is the default width when toggling Compact View on.
+	compactWindowW = 620
 )
 
 // view builds the window: a title bar, the explorer beside the editor
@@ -113,6 +121,9 @@ func (a *app) view(c *ui.Context) {
 		a.focus = paneFiles
 	}
 
+	winW, _ := c.Size()
+	a.lastWidth = winW
+	narrow := a.isNarrow(winW)
 	ui.Column(c).Fill().Background(p.chrome).Children(func() {
 		a.titleBar(c)
 		// The panes keep their places in the tree, by keys, as the sidebar
@@ -122,13 +133,39 @@ func (a *app) view(c *ui.Context) {
 				a.rail(c)
 			}
 			s, w := a.settings, a.window
+			if narrow && winW > 0 {
+				rail := float32(0)
+				if a.rail != nil && s.ProjectTabs {
+					rail = a.railWidth
+				}
+				a.sidebarW = max(winW-rail, 160)
+			} else {
+				a.sidebarW = w.SidebarWidth
+			}
 			// The panel is at the window's edge, past the sidebar, so
 			// that with both on a side the panel is the outer one.
 			side := ""
-			if w.PanelOpen {
+			if w.PanelOpen && !narrow {
 				side = a.panelSide()
 			}
 			sidebar := func() {
+				if narrow {
+					box := ui.Column(c.Key("sidebar")).Grow(1).MinWidth(0)
+					a.grained(box)
+					box.Children(func() {
+						if w.PanelOpen {
+							content := ui.Column(c.Key("sidebar-content")).Grow(1).MinHeight(0).Clip()
+							if a.panelMax {
+								content.Grow(0).Height(0).Invisible()
+							}
+							content.Children(func() { a.sidebar(c) })
+							a.bottomPanel(c)
+						} else {
+							a.sidebar(c)
+						}
+					})
+					return
+				}
 				if w.SidebarClosed {
 					return
 				}
@@ -153,11 +190,14 @@ func (a *app) view(c *ui.Context) {
 			if side == "left" {
 				a.sidePanel(c, false)
 			}
-			if !s.SidebarRight {
+			if narrow || !s.SidebarRight {
 				sidebar()
 			}
 			main := ui.Column(c.Key("main")).MinWidth(0)
-			if (side == "left" || side == "right") && a.panelMax {
+			if narrow {
+				// Out of sight, but built, so open editors and diffs keep their state.
+				main.Grow(0).Width(0).Clip().Invisible()
+			} else if (side == "left" || side == "right") && a.panelMax {
 				// A panel maximized at a side takes the row, so the
 				// editors give it theirs rather than sharing it. One at
 				// the bottom is in the editors' column, and takes theirs.
@@ -170,7 +210,7 @@ func (a *app) view(c *ui.Context) {
 				a.asCard(main, left, right)
 			}
 			main.Children(func() { a.main(c) })
-			if s.SidebarRight {
+			if !narrow && s.SidebarRight {
 				sidebar()
 			}
 			if side == "right" {
@@ -235,9 +275,15 @@ func (a *app) main(c *ui.Context) {
 		editor.Grow(0).Height(0).Invisible()
 	}
 	editor.Children(func() { a.columns(c) })
-	if !panel || a.panelSide() != "bottom" {
+	if !panel || a.panelSide() != "bottom" || a.isNarrow(a.lastWidth) {
 		return
 	}
+	a.bottomPanel(c)
+}
+
+// bottomPanel builds the terminal panel docked at the bottom of its column.
+func (a *app) bottomPanel(c *ui.Context) {
+	p, w := a.pal, a.window
 	_, h := c.Size()
 	room := h - titleBarH - statusBarH
 	height := clamp(w.PanelHeight, 80, max(room-80, 80))
@@ -397,7 +443,8 @@ func (a *app) titleBar(c *ui.Context) {
 		// there too, as the panel lies past the sidebar; at the right
 		// otherwise.
 		right := a.settings.SidebarRight
-		panelLeft := a.panelSide() == "left"
+		narrow := a.isNarrow(a.lastWidth)
+		panelLeft := a.panelSide() == "left" && !narrow
 		sidebarButton := func() {
 			icon := iconSidebar
 			if right {
@@ -405,6 +452,11 @@ func (a *app) titleBar(c *ui.Context) {
 			}
 			if a.iconButton(c, icon, a.withKey(locales.CmdViewSidebar(), "view.sidebar"), !a.window.SidebarClosed).Clicked() {
 				a.toggleSidebar()
+			}
+		}
+		compactButton := func() {
+			if a.iconButton(c, iconCompactView, a.withKey(locales.CmdViewCompactView(), "view.compact"), narrow).Clicked() {
+				a.toggleCompactView()
 			}
 		}
 		terminalButton := func() {
@@ -424,18 +476,23 @@ func (a *app) titleBar(c *ui.Context) {
 				terminalButton()
 			}
 			a.statsButton(c)
-			if !right {
+			if !right && !narrow {
 				sidebarButton()
 			}
+			compactButton()
 		})
-		ui.Row(c).Width(420).MaxWidthPercent(68).Shrink(1).MinWidth(140).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
+		centerMin := float32(140)
+		if narrow {
+			centerMin = 96
+		}
+		ui.Row(c).Width(420).MaxWidthPercent(68).Shrink(1).MinWidth(centerMin).Justify(ui.Center).AlignItems(ui.Center).Children(func() {
 			a.commandCenter(c)
 		})
 		ui.Row(c).Basis(0).Grow(1).MinWidth(56).Justify(ui.End).Gap(2).Children(func() {
 			if !panelLeft {
 				terminalButton()
 			}
-			if right {
+			if right && !narrow {
 				sidebarButton()
 			}
 		})
@@ -1795,6 +1852,40 @@ func (a *app) caps(c *ui.Context, caps []string) {
 				MinWidth(18).Height(18).Padding(1, 4, 0).Radius(4).Background(p.hover).Border(1, p.border)
 		}
 	})
+}
+
+// isNarrow reports whether the window uses the narrow/compact layout
+// (project rail + full-width sidebar, editor/diff area collapsed).
+func (a *app) isNarrow(width float32) bool {
+	if a.window.CompactView {
+		return true
+	}
+	if width <= 0 {
+		return false
+	}
+	if a.rail != nil && a.settings.ProjectTabs {
+		return width <= narrowAutoWithRail
+	}
+	return width <= narrowAutoNoRail
+}
+
+// effectiveSidebarWidth is the sidebar's rendered width in the current
+// frame: in narrow mode it expands to fill the window beside the rail.
+func (a *app) effectiveSidebarWidth() float32 {
+	if a.sidebarW > 0 {
+		return a.sidebarW
+	}
+	return a.window.SidebarWidth
+}
+
+// toggleCompactView switches between Compact View (project rail and
+// sidebar filling a narrow window) and the full editor/diff layout.
+func (a *app) toggleCompactView() {
+	narrow := a.isNarrow(a.lastWidth)
+	a.window.CompactView = !narrow
+	a.settings.Changed()
+	a.host.resizeCompact(a.window.CompactView)
+	a.host.menuChanged()
 }
 
 func (a *app) toggleSidebar() {

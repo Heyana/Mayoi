@@ -489,7 +489,7 @@ func (a *gitContext) scmCommitControls(c *ui.Context) {
 				// wraps, sets the height too, so a long branch name shows whole.
 				width := box.Bounds().W
 				if width <= 0 {
-					width = a.app.window.SidebarWidth - 24
+					width = a.app.effectiveSidebarWidth() - 24
 				}
 				inset := float32(8 + 8 + 2) // the padding and the border
 				if button {
@@ -1493,7 +1493,7 @@ const (
 func (a *app) badgeRoom(n int, indented, lead float32) (shown int, w float32) {
 	const gap, more, least, widest = 6, 30, 48, 110
 	shown = min(a.badgesShown(indented), n)
-	room := a.window.SidebarWidth - lead - 110
+	room := a.effectiveSidebarWidth() - lead - 110
 	for ; shown > 0; shown-- {
 		r := room
 		if shown < n {
@@ -1510,7 +1510,7 @@ func (a *app) badgeRoom(n int, indented, lead float32) (shown int, w float32) {
 // it counts the rest: more as the sidebar widens, fewer as the row is
 // indented past the history's, so its subject and time keep their room.
 func (a *app) badgesShown(indented float32) int {
-	return min(max(1+int((a.window.SidebarWidth-indented-240)/90), 1), 3)
+	return min(max(1+int((a.effectiveSidebarWidth()-indented-240)/90), 1), 3)
 }
 
 // historyGraph returns the lanes of the history, laid out once for each

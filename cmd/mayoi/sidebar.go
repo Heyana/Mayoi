@@ -73,7 +73,7 @@ func (a *app) sidebar(c *ui.Context) {
 			}
 			// The switches, the gaps, the paddings and the actions' buttons
 			// take the rest of the row.
-			room := a.window.SidebarWidth - 1 - 14 - 6 - float32(actions)*28
+			room := a.effectiveSidebarWidth() - 1 - 14 - 6 - float32(actions)*28
 			if a.root != "" {
 				n := float32(3 + len(pluginSlots()))
 				if a.hasSessions() {

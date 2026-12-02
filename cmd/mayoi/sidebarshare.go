@@ -5,9 +5,10 @@ package main
 // view lists the sessions of every folder, and whether it shows them so.
 // What it shows otherwise is each project's own.
 type sidebarShare struct {
-	width  float32
-	closed bool
-	all    int
+	width   float32
+	closed  bool
+	compact bool
+	all     int
 	// allSessions is whether the sidebar shows the sessions of every
 	// folder: the next project shows them too.
 	allSessions bool
@@ -18,6 +19,7 @@ func (a *app) sidebarShare() sidebarShare {
 	s := sidebarShare{
 		width:       a.window.SidebarWidth,
 		closed:      a.window.SidebarClosed,
+		compact:     a.window.CompactView,
 		all:         a.sessions.all,
 		allSessions: a.window.SidebarView == "sessions" && a.sessions.all == 1,
 	}
@@ -36,7 +38,7 @@ func (a *app) setSidebarShare(s sidebarShare) {
 	if s.width != 0 {
 		a.window.SidebarWidth = s.width
 	}
-	a.window.SidebarClosed, a.sessions.all = s.closed, s.all
+	a.window.SidebarClosed, a.window.CompactView, a.sessions.all = s.closed, s.compact, s.all
 	if s.allSessions && a.hasSessions() {
 		a.window.SidebarView = "sessions"
 	}
@@ -60,7 +62,7 @@ func (m *mayoi) shareSidebar(a *app) {
 		}
 		// The width changes with every step of a drag: the settings keep
 		// it with the next change.
-		if was.closed != cur.closed && m.s != nil {
+		if (was.closed != cur.closed || was.compact != cur.compact) && m.s != nil {
 			m.s.Changed()
 		}
 	case cur != m.sidebar:

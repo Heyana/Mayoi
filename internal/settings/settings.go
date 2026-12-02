@@ -435,8 +435,11 @@ type Layout struct {
 	SidebarView   string  `json:"sidebarView,omitempty"`
 	SidebarClosed bool    `json:"sidebarClosed,omitempty"`
 	SidebarWidth  float32 `json:"sidebarWidth,omitempty"`
-	PanelHeight   float32 `json:"panelHeight,omitempty"`
-	PanelWidth    float32 `json:"panelWidth,omitempty"`
+	// CompactView hides the right editor/diff area so the project rail and
+	// sidebar fill a narrow or half-screen window.
+	CompactView bool    `json:"compactView,omitempty"`
+	PanelHeight float32 `json:"panelHeight,omitempty"`
+	PanelWidth  float32 `json:"panelWidth,omitempty"`
 	// CommitFilesOpen shows the panel of the files of a commit's tab, hidden
 	// at first, and CommitFilesWidth is how wide it is.
 	CommitFilesOpen  bool    `json:"commitFilesOpen,omitempty"`

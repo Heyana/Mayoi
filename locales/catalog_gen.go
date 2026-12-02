@@ -3228,6 +3228,16 @@ func (msgs Messages) CmdViewCompactFolders() string {
 	return Catalog.Format(msgs.locale, "cmdViewCompactFolders", nil)
 }
 
+// CmdViewCompactView says "Compact View"
+// in the language the app shows.
+func CmdViewCompactView() string { return In(i18n.Locale()).CmdViewCompactView() }
+
+// CmdViewCompactView says "Compact View"
+// in the language of msgs.
+func (msgs Messages) CmdViewCompactView() string {
+	return Catalog.Format(msgs.locale, "cmdViewCompactView", nil)
+}
+
 // CmdViewExplorer says "Explorer"
 // in the language the app shows.
 func CmdViewExplorer() string { return In(i18n.Locale()).CmdViewExplorer() }

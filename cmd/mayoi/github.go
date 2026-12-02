@@ -1579,7 +1579,7 @@ func (a *app) ghMetaFit(c *ui.Context, r ghRow, age, review string) ghMeta {
 	}
 	// The sidebar's edge, the list's padding and the row's, then the indent
 	// of the line.
-	room := a.window.SidebarWidth - 1 - 12 - 14 - (ghTitleIndent - 6) - text(r.number, 11.5, 400)
+	room := a.effectiveSidebarWidth() - 1 - 12 - 14 - (ghTitleIndent - 6) - text(r.number, 11.5, 400)
 	if review != "" {
 		room -= 6 + 10 + text(review, 10.5, 500)
 		if r.again {

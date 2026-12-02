@@ -132,6 +132,8 @@ type host interface {
 	showProject(i int)
 	closeProject()
 	projectTabsChanged()
+	// resizeCompact resizes the window between compact and wide widths.
+	resizeCompact(compact bool)
 	// otherProjects are the other projects of the window's rail, which a
 	// tab moves to; projectOf is the one of them that has a tab, nil for
 	// none; carryTab moves a tab of this project to another, or copies
@@ -160,6 +162,10 @@ type app struct {
 	// railWidth is how wide the window's rail of projects is, as it drew
 	// it last, 0 until then.
 	railWidth float32
+	// sidebarW is the sidebar's rendered width in the current frame, and
+	// lastWidth is the window's width in the current frame.
+	sidebarW  float32
+	lastWidth float32
 	// railOpAt is when Git last did something here, which makes the
 	// rail's read of every project's counts stale at once.
 	railOpAt time.Time

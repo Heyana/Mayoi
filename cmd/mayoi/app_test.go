@@ -77,7 +77,8 @@ type fakeHost struct {
 	updateOpens int
 	// settingsShown are the sections and keys the settings window opened
 	// at, as "section:key".
-	settingsShown []string
+	settingsShown  []string
+	compactResizes []bool
 }
 
 func (h *fakeHost) openFolder(done func(string)) { done(h.folder) }
@@ -162,6 +163,7 @@ func (h *fakeHost) stepProject(int)              {}
 func (h *fakeHost) showProject(int)              {}
 func (h *fakeHost) closeProject()                {}
 func (h *fakeHost) projectTabsChanged()          {}
+func (h *fakeHost) resizeCompact(compact bool)   { h.compactResizes = append(h.compactResizes, compact) }
 func (h *fakeHost) nativeDrags() bool            { return false }
 func (h *fakeHost) otherProjects() []*app        { return nil }
 func (h *fakeHost) projectOf(*colTab) *app       { return nil }

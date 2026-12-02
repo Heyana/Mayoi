@@ -546,6 +546,7 @@
   "cmdViewAppearanceLight": "Light",
   "cmdViewAppearanceSystem": "System",
   "cmdViewCompactFolders": "Compact Folders",
+  "cmdViewCompactView": "Compact View",
   "cmdViewExplorer": "Explorer",
   "cmdViewLocaleSystem": "System Language",
   "cmdViewLockColumn": "Toggle Column Lock",
