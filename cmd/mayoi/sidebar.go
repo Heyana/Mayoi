@@ -388,6 +388,9 @@ func (a *app) fileTree(c *ui.Context) {
 			if a.conn == nil && m.Item(revealLabel()).Chosen() {
 				action = func() { a.host.reveal(path) }
 			}
+			if a.conn == nil && m.Item(locales.OpenInDefaultApp()).Chosen() {
+				action = func() { a.openDefault(path) }
+			}
 			if !isDir && m.Item(locales.OpenInTerminal()).Chosen() {
 				action = func() { a.openTerminal(dir) }
 			}

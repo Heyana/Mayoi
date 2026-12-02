@@ -100,6 +100,9 @@ type viewer struct {
 	// video is the embedded player of a video file, nil for images and
 	// document previews.
 	video *videoPlayer
+	// web is the embedded WebView preview for HTML, SVG (on desktop), CSV,
+	// PDF, audio, font, and web-decoded image files.
+	web *webPreview
 }
 
 // newImageViewer makes the viewer of an image file, which load reads.
@@ -115,6 +118,10 @@ func (v *viewer) name() string { return filepath.Base(v.path) }
 func (a *app) loadImage(v *viewer) {
 	if v.video != nil {
 		a.loadVideo(v)
+		return
+	}
+	if v.web != nil {
+		a.loadWebFile(v)
 		return
 	}
 	v.loading++
@@ -320,6 +327,9 @@ func (v *viewer) stop() {
 	if v.video != nil {
 		v.video.stop()
 	}
+	if v.web != nil {
+		v.web.stop()
+	}
 }
 
 // fitMargin is the room a fitted picture leaves around it, in a pane
@@ -479,6 +489,10 @@ func (a *app) viewerView(c *ui.Context, v *viewer, name string) {
 		a.videoView(c, v, name)
 		return
 	}
+	if v.web != nil && v.web.kind != webPreviewSVG {
+		a.webViewPane(c, v, name)
+		return
+	}
 	p := a.pal
 	label := locales.ImageLabel(name)
 	if v.doc != nil {
@@ -494,6 +508,24 @@ func (a *app) viewerView(c *ui.Context, v *viewer, name string) {
 		}
 	case v.doc != nil:
 		a.followSVG(v)
+		a.syncSVGWebView(v)
+		if v.web != nil {
+			if wv := v.web.ensureWebView(a, v); wv != nil {
+				// On desktop, render SVG in a full browser WebView so CSS, text,
+				// filters, foreignObject, animations, and viewBox-only SVGs work.
+				ui.Box(c.Key("viewer")).Bind(&v.pane).Fill().Background(p.editor).Clip().Focusable().FocusRing(false).
+					Label(label).Children(func() {
+					ui.WebView(c.Key("svg-webview"), wv).Fill()
+					if v.err != "" {
+						ui.Row(c).Absolute().Top(8).Left(8).Right(8).Justify(ui.Center).PassThrough().Children(func() {
+							ui.Text(c, v.err).FontSize(12).TextColor(p.dangerFg).SingleLine().Padding(4, 10).Radius(6).
+								Background(p.chrome).Border(1, p.border).MaxWidthPercent(100)
+						})
+					}
+				})
+				return
+			}
+		}
 	}
 	b := v.pane.Bounds(c)
 	v.paneW, v.paneH = b.W, b.H
@@ -552,9 +584,10 @@ func (a *app) viewerView(c *ui.Context, v *viewer, name string) {
 			if v.err != "" {
 				msg = locales.CannotShowWhy(name, v.err)
 			}
-			ui.Column(c).Fill().Center().Padding(24).Children(func() {
+			ui.Column(c).Fill().Center().Padding(24).Gap(10).Children(func() {
 				ui.Icon(c, iconImage).FontSize(32).TextColor(p.faint)
-				ui.Text(c, msg).FontSize(13).TextColor(p.muted).TextAlign(ui.Center).Margin(12, 0, 0, 0).MaxWidth(420)
+				ui.Text(c, msg).FontSize(13).TextColor(p.muted).TextAlign(ui.Center).MaxWidth(420)
+				a.fileOpenActions(c, v.filePath())
 			})
 		case v.err != "":
 			// The picture that parsed last stays, with what is wrong now.
@@ -627,7 +660,8 @@ func (a *app) setPreview(d *editor, on bool) {
 	}
 	if on {
 		d.preview = newPreviewViewer(d.document)
-		if isMarkdown(d.document) {
+		switch {
+		case isMarkdown(d.document):
 			// It opens where the text is.
 			m := &markdownPreview{}
 			y := d.vscroll.Y
@@ -636,6 +670,10 @@ func (a *app) setPreview(d *editor, on bool) {
 			}
 			m.sync.want, m.sync.placing = a.textPlace(d, y), true
 			d.preview.markdown = m
+		case isHTML(d.document):
+			d.preview.web = &webPreview{kind: webPreviewHTML}
+		case isCSV(d.document):
+			d.preview.web = &webPreview{kind: webPreviewCSV}
 		}
 	} else {
 		if m := d.preview.markdown; m != nil && m.lines > 0 {
@@ -749,6 +787,10 @@ func (a *app) viewerStatus(c *ui.Context, v *viewer, item func(key, label, tip s
 		if v.size > 0 {
 			item("size", sizeText(v.size), "", nil, nil)
 		}
+		return
+	}
+	if v.web != nil && (v.web.kind != webPreviewSVG || v.web.wv != nil) {
+		a.webStatus(c, v, item)
 		return
 	}
 	if v.src == nil {

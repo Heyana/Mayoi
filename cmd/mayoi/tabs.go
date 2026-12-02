@@ -353,6 +353,9 @@ func (a *app) tabMenu(m *ui.Menu, col *column, t *colTab, closing **colTab) {
 	if m.Item(revealLabel()).Disabled(path == "" || remote.Is(path)).Chosen() {
 		a.host.reveal(path)
 	}
+	if m.Item(locales.OpenInDefaultApp()).Disabled(path == "" || remote.Is(path)).Chosen() {
+		a.openDefault(path)
+	}
 	if m.Item(locales.CopyPath()).Disabled(path == "").Chosen() {
 		a.copyPath(path, false)
 	}

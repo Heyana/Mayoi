@@ -550,6 +550,22 @@ func (a *app) revealActive() {
 	}
 }
 
+// openDefault opens path in the system's default application.
+func (a *app) openDefault(path string) {
+	if path == "" || remote.Is(path) {
+		return
+	}
+	if err := a.host.openDefault(path); err != nil {
+		a.fail("%s", locales.FailOpen(filepath.Base(path), err.Error()))
+	}
+}
+
+// openDefaultActive opens the file of the tab shown in the system's
+// default application.
+func (a *app) openDefaultActive() {
+	a.openDefault(a.activeFile())
+}
+
 // renameActive asks for a new name for the file of the document shown.
 func (a *app) renameActive() {
 	if t := a.activeTab(); t != nil && t.ed != nil && t.ed.path != "" {

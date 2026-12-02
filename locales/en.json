@@ -2253,5 +2253,16 @@
   "projectInfoChanged": "{count, plural, one {# changed file} other {# changed files}}",
   "projectInfoRefresh": "Read again",
   "projectInfoCopyPath": "Copy path",
-  "projectInfoCopied": "Copied the path"
+  "projectInfoCopied": "Copied the path",
+  "audioLabel": "Audio {name}",
+  "cmdFileOpenDefault": "Open Active File in Default App",
+  "errFileTooLarge": "the file is too large to preview",
+  "fontLabel": "Font {name}",
+  "openInDefaultApp": "Open in Default App",
+  "pdfLabel": "PDF {name}",
+  "previewHTML": "HTML Preview",
+  "previewRowsCols": "{rows, plural, one {# row} other {# rows}} · {cols, plural, one {# column} other {# columns}}",
+  "previewSVG": "SVG Preview",
+  "previewTable": "Table Preview",
+  "reloadPreview": "Reload Preview"
 }

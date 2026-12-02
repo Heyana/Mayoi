@@ -37,6 +37,8 @@ var (
 	iconDownload         = lucide(`<path d="M12 15V3"/><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><path d="m7 10 5 5 5-5"/>`)
 	iconImage            = lucide(`<rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>`)
 	iconVideo            = lucide(`<rect width="18" height="18" x="3" y="3" rx="2"/><path d="M7 3v18"/><path d="M3 7.5h4"/><path d="M3 12h18"/><path d="M3 16.5h4"/><path d="M17 3v18"/><path d="M17 7.5h4"/><path d="M17 16.5h4"/>`)
+	iconAudio            = lucide(`<path d="M9 18V5l12-2v13"/><circle cx="6" cy="18" r="3"/><circle cx="18" cy="16" r="3"/>`)
+	iconTable            = lucide(`<path d="M12 3v18"/><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 9h18"/><path d="M3 15h18"/>`)
 	iconSettings         = lucide(`<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>`)
 	iconLock             = lucide(`<rect width="18" height="11" x="3" y="11" rx="2" ry="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/>`)
 	iconServer           = lucide(`<rect width="20" height="8" x="2" y="2" rx="2" ry="2"/><rect width="20" height="8" x="2" y="14" rx="2" ry="2"/><line x1="6" x2="6.01" y1="6" y2="6"/><line x1="6" x2="6.01" y1="18" y2="18"/>`)
@@ -185,10 +187,18 @@ func fileIcon(p *palette, name string) (*ui.SVG, ui.Color) {
 		return iconSettings, langColor(p, "#c9a0dc", "#8a5aa8")
 	case "md", "mdx", "markdown", "txt", "rst":
 		return iconFileText, langColor(p, "#6ba4d8", "#3d78ad")
-	case "png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "icns", "bmp":
+	case "png", "jpg", "jpeg", "gif", "webp", "svg", "ico", "icns", "bmp", "avif", "heic", "heif", "tif", "tiff":
 		return iconImage, langColor(p, "#a6c56a", "#5f8a26")
 	case "mp4", "m4v", "mov", "webm", "ogv", "mkv", "avi":
 		return iconVideo, langColor(p, "#c678dd", "#8a4fa8")
+	case "mp3", "wav", "ogg", "oga", "m4a", "aac", "flac", "opus":
+		return iconAudio, langColor(p, "#56b6c2", "#2b8a96")
+	case "pdf":
+		return iconFileText, langColor(p, "#e06c75", "#c0392b")
+	case "csv", "tsv":
+		return iconTable, langColor(p, "#98c379", "#4f8a2c")
+	case "ttf", "otf", "woff", "woff2":
+		return iconType, langColor(p, "#e5c07b", "#a67c2e")
 	case "lock", "sum":
 		return iconLock, p.faint
 	}

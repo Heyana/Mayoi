@@ -306,7 +306,7 @@ func isMarkdownPath(path string) bool {
 }
 
 func canPreview(d *document) bool {
-	if isSVG(d) || isMarkdown(d) || isMermaid(d) {
+	if isSVG(d) || isHTML(d) || isCSV(d) || isMarkdown(d) || isMermaid(d) {
 		return true
 	}
 	p, _ := previewOf(d)

@@ -398,11 +398,7 @@ func (a *app) videoView(c *ui.Context, v *viewer, name string) {
 			ui.Column(c).Fill().Center().Padding(24).Gap(10).Children(func() {
 				ui.Icon(c, iconVideo).FontSize(32).TextColor(p.faint)
 				ui.Text(c, locales.CannotShowWhy(name, errMsg)).FontSize(13).TextColor(p.muted).TextAlign(ui.Center).MaxWidth(420)
-				if v.path != "" && !remote.Is(v.path) {
-					if ui.Button(c, revealLabel()).Clicked() {
-						a.host.reveal(v.path)
-					}
-				}
+				a.fileOpenActions(c, v.path)
 			})
 			return
 		}

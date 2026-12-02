@@ -20473,3 +20473,113 @@ func ProjectInfoCopied() string { return In(i18n.Locale()).ProjectInfoCopied() }
 func (msgs Messages) ProjectInfoCopied() string {
 	return Catalog.Format(msgs.locale, "projectInfoCopied", nil)
 }
+
+// AudioLabel says "Audio {name}"
+// in the language the app shows.
+func AudioLabel(name string) string { return In(i18n.Locale()).AudioLabel(name) }
+
+// AudioLabel says "Audio {name}"
+// in the language of msgs.
+func (msgs Messages) AudioLabel(name string) string {
+	return Catalog.Format(msgs.locale, "audioLabel", map[string]any{"name": name})
+}
+
+// CmdFileOpenDefault says "Open Active File in Default App"
+// in the language the app shows.
+func CmdFileOpenDefault() string { return In(i18n.Locale()).CmdFileOpenDefault() }
+
+// CmdFileOpenDefault says "Open Active File in Default App"
+// in the language of msgs.
+func (msgs Messages) CmdFileOpenDefault() string {
+	return Catalog.Format(msgs.locale, "cmdFileOpenDefault", nil)
+}
+
+// ErrFileTooLarge says "the file is too large to preview"
+// in the language the app shows.
+func ErrFileTooLarge() string { return In(i18n.Locale()).ErrFileTooLarge() }
+
+// ErrFileTooLarge says "the file is too large to preview"
+// in the language of msgs.
+func (msgs Messages) ErrFileTooLarge() string {
+	return Catalog.Format(msgs.locale, "errFileTooLarge", nil)
+}
+
+// FontLabel says "Font {name}"
+// in the language the app shows.
+func FontLabel(name string) string { return In(i18n.Locale()).FontLabel(name) }
+
+// FontLabel says "Font {name}"
+// in the language of msgs.
+func (msgs Messages) FontLabel(name string) string {
+	return Catalog.Format(msgs.locale, "fontLabel", map[string]any{"name": name})
+}
+
+// OpenInDefaultApp says "Open in Default App"
+// in the language the app shows.
+func OpenInDefaultApp() string { return In(i18n.Locale()).OpenInDefaultApp() }
+
+// OpenInDefaultApp says "Open in Default App"
+// in the language of msgs.
+func (msgs Messages) OpenInDefaultApp() string {
+	return Catalog.Format(msgs.locale, "openInDefaultApp", nil)
+}
+
+// PdfLabel says "PDF {name}"
+// in the language the app shows.
+func PdfLabel(name string) string { return In(i18n.Locale()).PdfLabel(name) }
+
+// PdfLabel says "PDF {name}"
+// in the language of msgs.
+func (msgs Messages) PdfLabel(name string) string {
+	return Catalog.Format(msgs.locale, "pdfLabel", map[string]any{"name": name})
+}
+
+// PreviewHTML says "HTML Preview"
+// in the language the app shows.
+func PreviewHTML() string { return In(i18n.Locale()).PreviewHTML() }
+
+// PreviewHTML says "HTML Preview"
+// in the language of msgs.
+func (msgs Messages) PreviewHTML() string {
+	return Catalog.Format(msgs.locale, "previewHTML", nil)
+}
+
+// PreviewRowsCols says "{rows, plural, one {# row} other {# rows}} · {cols, plural, one {# column} other {# columns}}"
+// in the language the app shows.
+func PreviewRowsCols(rows int, cols int) string { return In(i18n.Locale()).PreviewRowsCols(rows, cols) }
+
+// PreviewRowsCols says "{rows, plural, one {# row} other {# rows}} · {cols, plural, one {# column} other {# columns}}"
+// in the language of msgs.
+func (msgs Messages) PreviewRowsCols(rows int, cols int) string {
+	return Catalog.Format(msgs.locale, "previewRowsCols", map[string]any{"rows": rows, "cols": cols})
+}
+
+// PreviewSVG says "SVG Preview"
+// in the language the app shows.
+func PreviewSVG() string { return In(i18n.Locale()).PreviewSVG() }
+
+// PreviewSVG says "SVG Preview"
+// in the language of msgs.
+func (msgs Messages) PreviewSVG() string {
+	return Catalog.Format(msgs.locale, "previewSVG", nil)
+}
+
+// PreviewTable says "Table Preview"
+// in the language the app shows.
+func PreviewTable() string { return In(i18n.Locale()).PreviewTable() }
+
+// PreviewTable says "Table Preview"
+// in the language of msgs.
+func (msgs Messages) PreviewTable() string {
+	return Catalog.Format(msgs.locale, "previewTable", nil)
+}
+
+// ReloadPreview says "Reload Preview"
+// in the language the app shows.
+func ReloadPreview() string { return In(i18n.Locale()).ReloadPreview() }
+
+// ReloadPreview says "Reload Preview"
+// in the language of msgs.
+func (msgs Messages) ReloadPreview() string {
+	return Catalog.Format(msgs.locale, "reloadPreview", nil)
+}

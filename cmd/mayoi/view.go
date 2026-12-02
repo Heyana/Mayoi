@@ -1011,11 +1011,32 @@ func (a *app) breadcrumbs(c *ui.Context, col *column, t *colTab) {
 					b.Menu(a.reviewMenu)
 				}
 			}
+			if d.preview != nil && d.preview.web != nil && d.preview.web.kind == webPreviewHTML {
+				if a.smallButton(c, iconRefresh, locales.ReloadPreview()) {
+					d.preview.web.reloadWebView()
+				}
+			}
+			if canPreview(d.document) && d.path != "" && !remote.Is(d.path) {
+				if a.smallButton(c, iconExternal, locales.OpenInDefaultApp()) {
+					a.openDefault(d.path)
+				}
+			}
 			switch {
 			case isMarkdown(d.document):
 				a.markdownModeButtons(c, t, d)
 			case canPreview(d.document):
 				a.previewButton(c, t, d)
+			}
+		}
+		if t.view != nil && t.view.path != "" && !remote.Is(t.view.path) {
+			ui.Spacer(c)
+			if t.view.web != nil && t.view.web.kind == webPreviewPDF {
+				if a.smallButton(c, iconRefresh, locales.ReloadPreview()) {
+					t.view.web.reloadWebView()
+				}
+			}
+			if a.smallButton(c, iconExternal, locales.OpenInDefaultApp()) {
+				a.openDefault(t.view.path)
 			}
 		}
 		if t.diff != nil {

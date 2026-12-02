@@ -795,6 +795,9 @@ func (a *app) loadingView(c *ui.Context, d *editor) {
 		if retry && ui.Button(c.Key("retry:"+d.path), locales.RemoteTryAgain()).Clicked() {
 			a.loadFile(d.document)
 		}
+		if !remote.Is(d.path) && d.path != "" {
+			a.fileOpenActions(c, d.path)
+		}
 	})
 }
 
