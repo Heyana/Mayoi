@@ -230,7 +230,7 @@ video {
   });
   v.addEventListener('error', function() {
     const code = v.error ? v.error.code : 0;
-    post({ err: code ? ('media error ' + code) : 'unsupported video format' });
+    post({ err: code ? ('media error ' + code) : {{.UnsupportedErr}} });
   });
 })();
 </script>
@@ -240,11 +240,13 @@ video {
 func videoPlayerHTML(mediaURL, bgHex string) string {
 	var buf bytes.Buffer
 	_ = videoPageTmpl.Execute(&buf, struct {
-		URL string
-		BG  string
+		URL            string
+		BG             string
+		UnsupportedErr string
 	}{
-		URL: mediaURL,
-		BG:  bgHex,
+		URL:            mediaURL,
+		BG:             bgHex,
+		UnsupportedErr: locales.ErrUnsupportedVideoFormat(),
 	})
 	return buf.String()
 }

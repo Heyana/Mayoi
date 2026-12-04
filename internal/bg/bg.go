@@ -9,13 +9,29 @@ import (
 	"time"
 )
 
-var running atomic.Int64
+var (
+	running atomic.Int64
+	onPanic atomic.Pointer[func()]
+)
+
+// SetRecover installs a panic handler invoked directly via defer in every Go
+// and AfterFunc goroutine. The handler itself must call recover().
+func SetRecover(fn func()) {
+	if fn == nil {
+		onPanic.Store(nil)
+		return
+	}
+	onPanic.Store(&fn)
+}
 
 // Go runs fn on a goroutine of its own.
 func Go(fn func()) {
 	running.Add(1)
 	go func() {
 		defer running.Add(-1)
+		if p := onPanic.Load(); p != nil {
+			defer (*p)()
+		}
 		fn()
 	}()
 }
@@ -30,6 +46,9 @@ func AfterFunc(d time.Duration, fn func()) *Timer {
 	running.Add(1)
 	return &Timer{time.AfterFunc(d, func() {
 		defer running.Add(-1)
+		if p := onPanic.Load(); p != nil {
+			defer (*p)()
+		}
 		fn()
 	})}
 }

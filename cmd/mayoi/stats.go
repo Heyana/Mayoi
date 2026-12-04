@@ -95,6 +95,7 @@ type statsState struct {
 	bgMu      sync.Mutex
 	bgTimer   *time.Timer
 	bgStopped bool
+	saveMu    sync.Mutex
 }
 
 // startBackground schedules low-frequency incremental refreshes of
@@ -132,7 +133,11 @@ func (st *statsState) bgTick() {
 	st.bgTimer = time.AfterFunc(statsBgEvery, st.bgTick)
 	st.bgMu.Unlock()
 	if f := st.f; f != nil {
-		f.post(func() { st.read(time.Now()) })
+		f.post(func() {
+			if f.railAwake() {
+				st.read(time.Now())
+			}
+		})
 	}
 }
 
@@ -267,8 +272,8 @@ func (st *statsState) read(now time.Time) {
 			if st.open {
 				draw()
 			}
+			bg.Go(func() { st.save(next) })
 		})
-		st.save(next)
 	})
 }
 
@@ -458,6 +463,8 @@ func (st *statsState) load() {
 // save writes the commits a read found for the next run to show at once,
 // beside the settings of the editor.
 func (st *statsState) save(reads map[string]*statRead) {
+	st.saveMu.Lock()
+	defer st.saveMu.Unlock()
 	path := st.statsPath()
 	if path == "" || len(reads) == 0 {
 		return
@@ -533,11 +540,12 @@ func (a *app) statsView(c *ui.Context) {
 						st.open = false
 					}
 				})
+				colW, colGap := statsColumnsLayout(c)
 				// Each span over its column of counts.
-				ui.Row(c).MinHeight(statHeadH).Padding(0, statEdge).Gap(statColumnGap).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
+				ui.Row(c).MinHeight(statHeadH).Padding(0, statEdge).Gap(colGap).AlignItems(ui.Center).BorderWidth(0, 0, 1, 0).BorderColor(p.border).Children(func() {
 					ui.Text(c, "").Grow(1).Basis(0).MinWidth(0)
 					for s := 0; s < statSpans; s++ {
-						ui.Text(c, statSpanName(s)).Width(statColumnW).Shrink(0).FontSize(11.5).TextColor(p.faint).SingleLine()
+						ui.Text(c, statSpanName(s)).Width(colW).Shrink(0).FontSize(11.5).TextColor(p.faint).SingleLine()
 					}
 				})
 				ui.Scroll(c.Key("stats-rows")).MaxHeight(420).Padding(2, 14, 4, 14).Children(func() {
@@ -549,11 +557,11 @@ func (a *app) statsView(c *ui.Context) {
 						return
 					}
 					for _, row := range st.rows {
-						a.statsLine(c, row)
+						a.statsLine(c, row, colW, colGap)
 					}
 				})
 				if len(st.rows) > 0 {
-					a.statsTotal(c, st.rows)
+					a.statsTotal(c, st.rows, colW, colGap)
 				}
 			})
 			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
@@ -578,18 +586,31 @@ const (
 	statEdge = 14 + 6
 )
 
+// statsColumnsLayout shrinks the three span columns on narrow windows so
+// neither the project name nor the 30d column clips.
+func statsColumnsLayout(c *ui.Context) (colW, colGap float32) {
+	colW, colGap = statColumnW, statColumnGap
+	if winW, _ := c.Size(); winW > 0 && winW < 560 {
+		avail := winW*0.92 - 2*statEdge
+		colGap = 10
+		maxColW := (avail - 84 - 3*colGap) / statSpans
+		colW = clamp(maxColW, 82, statColumnW)
+	}
+	return colW, colGap
+}
+
 // statsLine is one project of the panel: its name, and under each span the
 // commits it made and the lines they added and deleted.
-func (a *app) statsLine(c *ui.Context, row statsRow) {
+func (a *app) statsLine(c *ui.Context, row statsRow, colW, colGap float32) {
 	p := a.pal
-	b := ui.ButtonBase(c.Key("stats:"+row.dir)).FillWidth().MinHeight(statRowH).Padding(0, 6).Gap(statColumnGap).
+	b := ui.ButtonBase(c.Key("stats:"+row.dir)).FillWidth().MinHeight(statRowH).Padding(0, 6).Gap(colGap).
 		Radius(6).AlignItems(ui.Center).Label(row.name)
 	if b.Hovered() {
 		b.Background(p.hover)
 	}
 	b.Transition(hoverFade)
 	b.Children(func() {
-		a.statsCells(c, row.name, p.text, row.count)
+		a.statsCells(c, row.name, p.text, row.count, colW)
 	})
 	if b.Clicked() && a.stats != nil && a.stats.f != nil {
 		f := a.stats.f
@@ -608,11 +629,11 @@ func (a *app) statsLine(c *ui.Context, row statsRow) {
 // statsTotal is the panel's last line, kept below the list: the commits of
 // every project it lists, and the lines those commits added and deleted,
 // over each span.
-func (a *app) statsTotal(c *ui.Context, rows []statsRow) {
+func (a *app) statsTotal(c *ui.Context, rows []statsRow, colW, colGap float32) {
 	p := a.pal
-	ui.Row(c.Key("stats-total")).FillWidth().MinHeight(statRowH).Padding(0, statEdge).Gap(statColumnGap).
+	ui.Row(c.Key("stats-total")).FillWidth().MinHeight(statRowH).Padding(0, statEdge).Gap(colGap).
 		AlignItems(ui.Center).Margin(0, 0, 8, 0).BorderWidth(1, 0, 0, 0).BorderColor(p.border).Children(func() {
-		a.statsCells(c, locales.StatsTotal(), p.muted, statsSum(rows))
+		a.statsCells(c, locales.StatsTotal(), p.muted, statsSum(rows), colW)
 	})
 }
 
@@ -632,11 +653,11 @@ func statsSum(rows []statsRow) (sum [statSpans]statsAmount) {
 
 // statsCells is a row of the panel: the name at the left, here in nameCol,
 // and under each span the commits and the lines.
-func (a *app) statsCells(c *ui.Context, name string, nameCol ui.Color, count [statSpans]statsAmount) {
+func (a *app) statsCells(c *ui.Context, name string, nameCol ui.Color, count [statSpans]statsAmount, colW float32) {
 	p := a.pal
 	ui.Text(c, name).FontSize(13).TextColor(nameCol).Grow(1).Basis(0).MinWidth(0).SingleLine()
 	for s := 0; s < statSpans; s++ {
-		ui.Column(c).Width(statColumnW).Shrink(0).Gap(3).Children(func() {
+		ui.Column(c).Width(colW).Shrink(0).Gap(3).Children(func() {
 			col := p.text
 			if count[s].Commits == 0 {
 				col = p.faint

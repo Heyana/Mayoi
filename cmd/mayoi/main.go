@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"maps"
+	"mayoi/internal/bg"
 	"mayoi/internal/cli"
 	"mayoi/internal/keymap"
 	"mayoi/internal/remote"
@@ -466,6 +467,7 @@ func main() {
 		keepCrashes(dir)
 		keepStderr(dir)
 	}
+	bg.SetRecover(recoverCrash)
 	// Opened from the Finder or the Dock, Mayoi has the system's PATH
 	// only; git, its hooks and what else Mayoi runs look for commands
 	// where the user's shell does, and ssh signs with the agent of the

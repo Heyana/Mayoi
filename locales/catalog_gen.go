@@ -20593,3 +20593,65 @@ func ReloadPreview() string { return In(i18n.Locale()).ReloadPreview() }
 func (msgs Messages) ReloadPreview() string {
 	return Catalog.Format(msgs.locale, "reloadPreview", nil)
 }
+
+// ErrUnsupportedAudioFormat says "unsupported audio format"
+// in the language the app shows.
+func ErrUnsupportedAudioFormat() string { return In(i18n.Locale()).ErrUnsupportedAudioFormat() }
+
+// ErrUnsupportedAudioFormat says "unsupported audio format"
+// in the language of msgs.
+func (msgs Messages) ErrUnsupportedAudioFormat() string {
+	return Catalog.Format(msgs.locale, "errUnsupportedAudioFormat", nil)
+}
+
+// ErrUnsupportedImageFormat says "unsupported image format"
+// in the language the app shows.
+func ErrUnsupportedImageFormat() string { return In(i18n.Locale()).ErrUnsupportedImageFormat() }
+
+// ErrUnsupportedImageFormat says "unsupported image format"
+// in the language of msgs.
+func (msgs Messages) ErrUnsupportedImageFormat() string {
+	return Catalog.Format(msgs.locale, "errUnsupportedImageFormat", nil)
+}
+
+// ErrUnsupportedVideoFormat says "unsupported video format"
+// in the language the app shows.
+func ErrUnsupportedVideoFormat() string { return In(i18n.Locale()).ErrUnsupportedVideoFormat() }
+
+// ErrUnsupportedVideoFormat says "unsupported video format"
+// in the language of msgs.
+func (msgs Messages) ErrUnsupportedVideoFormat() string {
+	return Catalog.Format(msgs.locale, "errUnsupportedVideoFormat", nil)
+}
+
+// PreviewFilterRows says "Filter rows…"
+// in the language the app shows.
+func PreviewFilterRows() string { return In(i18n.Locale()).PreviewFilterRows() }
+
+// PreviewFilterRows says "Filter rows…"
+// in the language of msgs.
+func (msgs Messages) PreviewFilterRows() string {
+	return Catalog.Format(msgs.locale, "previewFilterRows", nil)
+}
+
+// PreviewRowsUnit says "rows"
+// in the language the app shows.
+func PreviewRowsUnit() string { return In(i18n.Locale()).PreviewRowsUnit() }
+
+// PreviewRowsUnit says "rows"
+// in the language of msgs.
+func (msgs Messages) PreviewRowsUnit() string {
+	return Catalog.Format(msgs.locale, "previewRowsUnit", nil)
+}
+
+// PreviewShowingFirstRows says " (showing first {count} rows)"
+// in the language the app shows.
+func PreviewShowingFirstRows(count int) string {
+	return In(i18n.Locale()).PreviewShowingFirstRows(count)
+}
+
+// PreviewShowingFirstRows says " (showing first {count} rows)"
+// in the language of msgs.
+func (msgs Messages) PreviewShowingFirstRows(count int) string {
+	return Catalog.Format(msgs.locale, "previewShowingFirstRows", map[string]any{"count": count})
+}

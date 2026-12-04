@@ -2265,5 +2265,11 @@
   "previewRowsCols": "{rows, plural, one {# row} other {# rows}} · {cols, plural, one {# column} other {# columns}}",
   "previewSVG": "SVG Preview",
   "previewTable": "Table Preview",
-  "reloadPreview": "Reload Preview"
+  "reloadPreview": "Reload Preview",
+  "errUnsupportedAudioFormat": "unsupported audio format",
+  "errUnsupportedImageFormat": "unsupported image format",
+  "errUnsupportedVideoFormat": "unsupported video format",
+  "previewFilterRows": "Filter rows…",
+  "previewRowsUnit": "rows",
+  "previewShowingFirstRows": " (showing first {count} rows)"
 }

@@ -76,7 +76,7 @@ func splitKind(p string) (kind Kind, name, rpath string, ok bool) {
 		return 0, "", "", false
 	}
 	name, rpath, _ = strings.Cut(rest, "/")
-	if name == "" {
+	if name == "" || strings.HasPrefix(name, "-") || strings.IndexFunc(name, func(r rune) bool { return r <= ' ' }) >= 0 {
 		return 0, "", "", false
 	}
 	return kind, name, path.Clean("/" + rpath), true
@@ -301,9 +301,9 @@ func Contains(root, p string) bool {
 func hostArgs(host string) []string {
 	h, port := SSHTarget(host)
 	if port != "" {
-		return []string{"-p", port, h}
+		return []string{"-p", port, "--", h}
 	}
-	return []string{h}
+	return []string{"--", h}
 }
 
 // SSHTarget is host as ssh takes it, [user@]host with no brackets, and

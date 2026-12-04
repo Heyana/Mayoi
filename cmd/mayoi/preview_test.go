@@ -242,3 +242,21 @@ func TestOpenInDefaultApp(t *testing.T) {
 		t.Fatalf("expected failure toast in %q", tt.Texts())
 	}
 }
+
+func TestParseDelimitedTruncatesEarly(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("a,b\n")
+	for range maxCSVPreviewRows + 20 {
+		b.WriteString("1,2\n")
+	}
+	rows, cols, truncated, err := parseDelimited(b.String(), ',')
+	if err != nil {
+		t.Fatalf("parseDelimited: %v", err)
+	}
+	if !truncated {
+		t.Fatal("expected truncated = true")
+	}
+	if len(rows) != maxCSVPreviewRows || cols != 2 {
+		t.Fatalf("got %d rows, %d cols; want %d, 2", len(rows), cols, maxCSVPreviewRows)
+	}
+}

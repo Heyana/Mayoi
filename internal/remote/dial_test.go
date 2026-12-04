@@ -15,7 +15,7 @@ func TestDial(t *testing.T) {
 		t.Fatalf("windows ssh uses a control socket: %q", args)
 	}
 	text := strings.Join(args, "\n")
-	if !strings.Contains(text, "-p\n2222\nme@box\n") && !strings.Contains(text, "-p\n2222\nme@box") {
+	if !strings.Contains(text, "-p\n2222\n--\nme@box\n") && !strings.Contains(text, "-p\n2222\n--\nme@box") {
 		t.Fatalf("host args: %q", args)
 	}
 	if !strings.Contains(text, "BatchMode=yes") {
@@ -69,7 +69,7 @@ func TestTerminalCommand(t *testing.T) {
 	if !contains(args, "-t") || !strings.Contains(text, "/home/me/app") {
 		t.Fatalf("terminal: %q", args)
 	}
-	if !strings.Contains(text, "-p\n2222\nme@box") {
+	if !strings.Contains(text, "-p\n2222\n--\nme@box") {
 		t.Fatalf("host args: %q", args)
 	}
 	if contains(args, "BatchMode=yes") {

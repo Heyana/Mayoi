@@ -179,3 +179,31 @@ func writeText(t *testing.T, path, text string) {
 		t.Fatal(err)
 	}
 }
+
+func TestGroupDigitsAndCountTextLines(t *testing.T) {
+	cases := []struct {
+		in   int
+		want string
+	}{
+		{0, "0"},
+		{999, "999"},
+		{1000, "1,000"},
+		{-999, "-999"},
+		{-1000, "-1,000"},
+		{-1234567, "-1,234,567"},
+	}
+	for _, tc := range cases {
+		if got := groupDigits(tc.in); got != tc.want {
+			t.Errorf("groupDigits(%d) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	if lines, nonBlank := countTextLines(nil); lines != 0 || nonBlank != 0 {
+		t.Errorf("empty = %d, %d", lines, nonBlank)
+	}
+	if lines, nonBlank := countTextLines([]byte("a\n\nb\n")); lines != 3 || nonBlank != 2 {
+		t.Errorf("trailing newline = %d, %d, want 3, 2", lines, nonBlank)
+	}
+	if lines, nonBlank := countTextLines([]byte("a\n  \nb")); lines != 3 || nonBlank != 2 {
+		t.Errorf("no trailing newline = %d, %d, want 3, 2", lines, nonBlank)
+	}
+}

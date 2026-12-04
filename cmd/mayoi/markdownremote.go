@@ -13,7 +13,10 @@ import (
 
 // markdownRemoteMax is the most of a picture of the web the preview
 // fetches, and markdownFetches bounds how many it fetches at once.
-const markdownRemoteMax = 10 << 20
+const (
+	markdownRemoteMax      = 10 << 20
+	markdownRemoteCacheMax = 64
+)
 
 var markdownFetches = make(chan struct{}, 4)
 
@@ -22,6 +25,7 @@ var markdownFetches = make(chan struct{}, 4)
 var markdownRemote = struct {
 	sync.Mutex
 	images map[string]*markdownRemoteImage
+	order  []string
 	// get fetches a picture; the tests have it fail rather than go out.
 	get func(url string) ([]byte, error)
 }{images: map[string]*markdownRemoteImage{}, get: markdownHTTPGet}
@@ -71,8 +75,16 @@ func markdownFetch(url string, arrived func()) (markdownInline, bool) {
 	if arrived == nil {
 		return markdownInline{}, false
 	}
+	for len(m.images) >= markdownRemoteCacheMax && len(m.order) > 0 {
+		oldest := m.order[0]
+		m.order = m.order[1:]
+		if cur, ok := m.images[oldest]; ok && cur.done {
+			delete(m.images, oldest)
+		}
+	}
 	e := &markdownRemoteImage{arrived: []func(){arrived}}
 	m.images[url] = e
+	m.order = append(m.order, url)
 	get := m.get
 	go func() {
 		defer recoverCrash()

@@ -96,11 +96,17 @@ func TestCheckHost(t *testing.T) {
 			t.Errorf("%q passed", bad)
 		}
 	}
-	if got := hostArgs("me@box:2222"); !slices.Equal(got, []string{"-p", "2222", "me@box"}) {
+	if got := hostArgs("me@box:2222"); !slices.Equal(got, []string{"-p", "2222", "--", "me@box"}) {
 		t.Errorf("hostArgs = %q", got)
 	}
-	if got := hostArgs("[::1]:22"); !slices.Equal(got, []string{"-p", "22", "::1"}) {
+	if got := hostArgs("[::1]:22"); !slices.Equal(got, []string{"-p", "22", "--", "::1"}) {
 		t.Errorf("hostArgs of IPv6 = %q", got)
+	}
+	if got := hostArgs("me@box"); !slices.Equal(got, []string{"--", "me@box"}) {
+		t.Errorf("hostArgs without port = %q", got)
+	}
+	if _, _, ok := Split("/ssh:-oProxyCommand=sh/tmp/a"); ok {
+		t.Errorf("Split accepted leading-dash host")
 	}
 	if target, port := SSHTarget("me@box"); target != "me@box" || port != "" {
 		t.Errorf("SSHTarget = %q, %q", target, port)

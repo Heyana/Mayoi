@@ -2037,5 +2037,11 @@
   "previewRowsCols": "{rows, plural, other {# 行}} · {cols, plural, other {# 列}}",
   "previewSVG": "SVG 预览",
   "previewTable": "表格预览",
-  "reloadPreview": "重新加载预览"
+  "reloadPreview": "重新加载预览",
+  "errUnsupportedAudioFormat": "不支持的音频格式",
+  "errUnsupportedImageFormat": "不支持的图片格式",
+  "errUnsupportedVideoFormat": "不支持的视频格式",
+  "previewFilterRows": "筛选行…",
+  "previewRowsUnit": "行",
+  "previewShowingFirstRows": "（仅显示前 {count} 行）"
 }

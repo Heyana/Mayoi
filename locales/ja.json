@@ -2037,5 +2037,11 @@
   "previewRowsCols": "{rows, plural, other {# 行}} · {cols, plural, other {# 列}}",
   "previewSVG": "SVG プレビュー",
   "previewTable": "テーブルプレビュー",
-  "reloadPreview": "プレビューを再読み込み"
+  "reloadPreview": "プレビューを再読み込み",
+  "errUnsupportedAudioFormat": "未対応の音声形式です",
+  "errUnsupportedImageFormat": "未対応の画像形式です",
+  "errUnsupportedVideoFormat": "未対応の動画形式です",
+  "previewFilterRows": "行を絞り込む…",
+  "previewRowsUnit": "行",
+  "previewShowingFirstRows": "（先頭 {count} 行のみ表示）"
 }

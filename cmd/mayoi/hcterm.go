@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -58,11 +59,17 @@ func setHCConfig(p settings.Prefs) {
 	hcConfigNow.Store(c)
 }
 
+// hcRunTimeout bounds a single hc CLI invocation so a hung daemon cannot
+// block a background goroutine forever.
+const hcRunTimeout = 15 * time.Second
+
 // hcRun runs hc with args and returns what it printed, or the message
 // of the error it printed instead. Tests replace it.
 var hcRun = func(args ...string) ([]byte, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), hcRunTimeout)
+	defer cancel()
 	var stderr bytes.Buffer
-	cmd := exec.Command(cmp.Or(hcPath(), "hc"), args...)
+	cmd := exec.CommandContext(ctx, cmp.Or(hcPath(), "hc"), args...)
 	if env := hcEnv(); len(env) > 0 {
 		cmd.Env = append(os.Environ(), env...)
 	}

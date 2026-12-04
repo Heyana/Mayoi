@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"mayoi/internal/bg"
 	"mayoi/internal/remote"
 	"mayoi/internal/vfs"
 )
@@ -64,26 +65,48 @@ func (a *app) terminalFile(s *session, link string) bool {
 		return remote.Clean(name)
 	}
 	path := resolve(link)
+	if remote.Is(path) {
+		bg.Go(func() {
+			target, line, col, ok := statTerminalFile(path, link, resolve)
+			if !ok {
+				return
+			}
+			a.post(func() {
+				a.openFile(target, true)
+				if d := a.activeEditor(); line > 0 && d != nil && d.path == target {
+					a.goToLine(line, col)
+				}
+			})
+		})
+		return true
+	}
+	target, line, col, ok := statTerminalFile(path, link, resolve)
+	if !ok {
+		return false
+	}
+	a.openFile(target, true)
+	if d := a.activeEditor(); line > 0 && d != nil && d.path == target {
+		a.goToLine(line, col)
+	}
+	return true
+}
+
+func statTerminalFile(path, link string, resolve func(string) string) (target string, line, col int, ok bool) {
 	info, err := vfs.Stat(path)
-	line, col := 0, 0
 	if err != nil {
 		// Prefer a literal filename if it exists, even one ending in :12.
-		name, l, c, ok := cutLineSuffix(link)
-		if !ok {
-			return false
+		name, l, c, cut := cutLineSuffix(link)
+		if !cut {
+			return "", 0, 0, false
 		}
 		line, col = l, c
 		path = resolve(name)
 		info, err = vfs.Stat(path)
 	}
 	if err != nil || !info.Mode().IsRegular() {
-		return false
+		return "", 0, 0, false
 	}
-	a.openFile(path, true)
-	if d := a.activeEditor(); line > 0 && d != nil && d.path == path {
-		a.goToLine(line, col)
-	}
-	return true
+	return path, line, col, true
 }
 
 // cutLineSuffix peels :line or :line:column, both 1-based, off the end of

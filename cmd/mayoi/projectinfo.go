@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"fmt"
 	"io"
 	"os"
@@ -19,6 +20,7 @@ import (
 	"mayoi/internal/bg"
 	"mayoi/internal/git"
 	"mayoi/internal/remote"
+	"mayoi/internal/vfs"
 	"mayoi/locales"
 )
 
@@ -151,6 +153,10 @@ var projectInfoOther = projectLang{Name: "Other", Color: "#8B95A7"}
 // languages, and what its Git repository holds, or only the first for a
 // plain folder.
 func scanProjectInfo(dir string) (*projectInfo, error) {
+	return scanProjectInfoWithCache(dir, nil)
+}
+
+func scanProjectInfoWithCache(dir string, cachedStat *statRead) (*projectInfo, error) {
 	if dir == "" {
 		return nil, fmt.Errorf("no folder")
 	}
@@ -163,7 +169,7 @@ func scanProjectInfo(dir string) (*projectInfo, error) {
 		if err != nil {
 			return nil, err
 		}
-		readGitInfo(info, repo.Root)
+		readGitInfo(info, repo.Root, cachedStat)
 	} else {
 		var err error
 		files, err = walkProjectFiles(dir)
@@ -232,7 +238,7 @@ func countProjectFiles(info *projectInfo, files []string) {
 	}
 	var mu sync.Mutex
 	var size int64
-	var lines, nonBlank int
+	var filesCount, lines, nonBlank int
 	langs := map[string]*projectLang{}
 	jobs := make(chan string)
 	var wg sync.WaitGroup
@@ -246,6 +252,7 @@ func countProjectFiles(info *projectInfo, files []string) {
 					continue
 				}
 				mu.Lock()
+				filesCount++
 				size += st.size
 				lines += st.lines
 				nonBlank += st.nonBlank
@@ -268,7 +275,7 @@ func countProjectFiles(info *projectInfo, files []string) {
 	close(jobs)
 	wg.Wait()
 	info.Size, info.Lines, info.NonBlank = size, lines, nonBlank
-	info.Files = len(files)
+	info.Files = filesCount
 	for _, l := range langs {
 		if l.Lines > 0 {
 			info.Langs = append(info.Langs, *l)
@@ -347,14 +354,20 @@ func countTextLines(text []byte) (lines, nonBlank int) {
 	if len(text) == 0 {
 		return 0, 0
 	}
-	for _, line := range bytes.Split(text, []byte{'\n'}) {
+	for len(text) > 0 {
+		i := bytes.IndexByte(text, '\n')
+		var line []byte
+		if i < 0 {
+			line = text
+			text = nil
+		} else {
+			line = text[:i]
+			text = text[i+1:]
+		}
 		lines++
 		if len(bytes.TrimSpace(line)) > 0 {
 			nonBlank++
 		}
-	}
-	if text[len(text)-1] == '\n' {
-		lines-- // bytes.Split ends in an empty line after the last newline
 	}
 	return lines, nonBlank
 }
@@ -378,17 +391,24 @@ func projectLanguageOf(path string) projectLang {
 	return projectInfoOther
 }
 
+const projectInfoGitTimeout = 10 * time.Second
+
 // gitRead runs git in dir and returns what it wrote, one line ended by a
 // newline, without asking for a password nor opening an editor.
 func gitRead(dir string, args ...string) (string, error) {
-	cmd := exec.Command("git", append([]string{"-C", dir}, args...)...)
+	ctx, cancel := context.WithTimeout(context.Background(), projectInfoGitTimeout)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	vfs.HideWindow(cmd)
 	cmd.Env = append(os.Environ(), "GIT_TERMINAL_PROMPT=0", "GIT_OPTIONAL_LOCKS=0", "LC_ALL=C", "GIT_EDITOR=true")
 	var out, errb bytes.Buffer
 	cmd.Stdout, cmd.Stderr = &out, &errb
-	if err := cmd.Run(); err != nil {
+	var runErr error
+	readGit(func() { runErr = cmd.Run() })
+	if runErr != nil {
 		msg := strings.TrimSpace(errb.String())
 		if msg == "" {
-			msg = err.Error()
+			msg = runErr.Error()
 		}
 		return "", fmt.Errorf("git %s: %s", strings.Join(args, " "), msg)
 	}
@@ -398,7 +418,7 @@ func gitRead(dir string, args ...string) (string, error) {
 // readGitInfo reads the repository's branch, remote, commits, contributors
 // and dates. A repository without a commit yet is read as one, with no
 // commit to name.
-func readGitInfo(info *projectInfo, root string) {
+func readGitInfo(info *projectInfo, root string, cachedStat *statRead) {
 	if out, err := gitRead(root, "symbolic-ref", "--short", "-q", "HEAD"); err == nil && out != "" {
 		info.Branch = out
 	} else if out, err := gitRead(root, "rev-parse", "--short", "HEAD"); err == nil {
@@ -430,13 +450,9 @@ func readGitInfo(info *projectInfo, root string) {
 			info.Last = time.Unix(s, 0)
 		}
 	}
-	if roots, err := gitRead(root, "rev-list", "--max-parents=0", "HEAD"); err == nil && roots != "" {
-		for _, hash := range strings.Split(roots, "\n") {
-			out, err := gitRead(root, "show", "-s", "--format=%ct", hash)
-			if err != nil {
-				continue
-			}
-			s, err := strconv.ParseInt(strings.TrimSpace(out), 10, 64)
+	if out, err := gitRead(root, "log", "--max-parents=0", "--format=%ct", "HEAD"); err == nil && out != "" {
+		for _, line := range strings.Split(out, "\n") {
+			s, err := strconv.ParseInt(strings.TrimSpace(line), 10, 64)
 			if err != nil {
 				continue
 			}
@@ -450,7 +466,7 @@ func readGitInfo(info *projectInfo, root string) {
 		info.Changed = len(strings.Split(out, "\n"))
 	}
 	now := time.Now()
-	if sr := readOneStat(root, nil, now); sr != nil {
+	if sr := readOneStat(root, cachedStat, now); sr != nil {
 		for _, cm := range sr.Commits {
 			for s := 0; s < statSpans; s++ {
 				if cm.When.After(now.Add(-statSpanLong[s])) {
@@ -502,8 +518,12 @@ func (st *projectInfoState) read(a *app) {
 	st.gen, st.busy, st.data, st.err = gen, true, nil, ""
 	a.invalidate()
 	dir, name := st.dir, st.name
+	var cachedStat *statRead
+	if a.stats != nil {
+		cachedStat = a.stats.reads[dir]
+	}
 	bg.Go(func() {
-		data, err := scanProjectInfo(dir)
+		data, err := scanProjectInfoWithCache(dir, cachedStat)
 		a.post(func() {
 			if st.gen != gen || !st.open {
 				return
@@ -536,17 +556,19 @@ func (a *app) projectInfoView(c *ui.Context) {
 			box.Children(func() {
 				a.projectInfoHead(c)
 				// What the scan found, or why it found nothing.
-				ui.Column(c).Padding(14, 16).Gap(12).MinHeight(120).Children(func() {
-					switch {
-					case pi.busy && pi.data == nil:
-						ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
-							ui.Text(c, locales.ProjectInfoReading()).FontSize(12.5).TextColor(p.faint).SingleLine()
-						})
-					case pi.err != "":
-						ui.Text(c, locales.ProjectInfoFailed(pi.err)).FontSize(12.5).TextColor(p.dangerFg)
-					case pi.data != nil:
-						a.projectInfoBody(c, pi.data)
-					}
+				ui.Scroll(c.Key("project-info-body")).MaxHeightPercent(82).Children(func() {
+					ui.Column(c).Padding(14, 16).Gap(12).MinHeight(120).Children(func() {
+						switch {
+						case pi.busy && pi.data == nil:
+							ui.Row(c).Gap(8).AlignItems(ui.Center).Children(func() {
+								ui.Text(c, locales.ProjectInfoReading()).FontSize(12.5).TextColor(p.faint).SingleLine()
+							})
+						case pi.err != "":
+							ui.Text(c, locales.ProjectInfoFailed(pi.err)).FontSize(12.5).TextColor(p.dangerFg)
+						case pi.data != nil:
+							a.projectInfoBody(c, pi.data)
+						}
+					})
 				})
 			})
 			if box.PressedOutside() || back.OverlayShortcut(0, ui.KeyEscape) {
@@ -750,7 +772,7 @@ func infoDate(t time.Time) string {
 // groupDigits writes a count with its thousands set apart, as 128,450.
 func groupDigits(n int) string {
 	s := strconv.Itoa(n)
-	if n < 1000 {
+	if n > -1000 && n < 1000 {
 		return s
 	}
 	neg := strings.HasPrefix(s, "-")

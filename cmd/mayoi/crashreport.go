@@ -155,10 +155,20 @@ func listQueued(logs []crashLog) []crashLog {
 // Again keeps the answer in the settings. Closing the dialog without
 // answering, as when quitting, asks at the next launch.
 func (m *mayoi) askCrashes(h *desktop, logs []crashLog) {
+	defer recoverCrash()
 	buttons := []string{locales.ButtonSendReport(), locales.ButtonDontSend(), locales.ButtonShowReport()}
 	for {
+		if h == nil || h.f == nil {
+			return
+		}
+		h.f.mu.Lock()
+		win := h.f.win
+		h.f.mu.Unlock()
+		if win == nil {
+			return
+		}
 		opts := crashDialog(logs, buttons)
-		opts.Parent = h.f.win
+		opts.Parent = win
 		res, err := mygo.Dialog.Message(opts)
 		if err != nil {
 			return

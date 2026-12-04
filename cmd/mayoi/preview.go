@@ -235,7 +235,7 @@ func servePreviewHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	target := filepath.Clean(filepath.Join(baseDir, filepath.FromSlash(cleanSub)))
 	allowedRoot := baseDir
-	if rootDir != "" && inFolder(rootDir, baseDir) || rootDir == baseDir {
+	if rootDir != "" && (inFolder(rootDir, baseDir) || rootDir == baseDir) {
 		allowedRoot = rootDir
 	}
 	if target != allowedRoot && !inFolder(allowedRoot, target) {
@@ -528,24 +528,25 @@ func parseDelimited(text string, sep rune) (rows [][]string, cols int, truncated
 		if rerr != nil {
 			return rows, cols, truncated, rerr
 		}
+		if len(rows) >= maxCSVPreviewRows {
+			truncated = true
+			break
+		}
 		if len(rec) > cols {
 			cols = len(rec)
 		}
-		if len(rows) < maxCSVPreviewRows {
-			rows = append(rows, rec)
-		} else {
-			truncated = true
-		}
+		rows = append(rows, rec)
 	}
 	return rows, cols, truncated, nil
 }
 
-// followCSV parses a CSV or TSV document and builds its themed table HTML.
+// followCSV parses a CSV or TSV document and builds its themed table HTML
+// off the UI thread so large files stay responsive.
 func (a *app) followCSV(v *viewer) {
 	d := v.doc
 	ver := d.buf.Version()
 	tk := a.previewThemeKey()
-	if v.loaded && ver == v.version && v.web != nil && v.web.themeKey == tk || v.wait != nil {
+	if v.loaded && ver == v.version && v.web != nil && v.web.themeKey == tk || v.wait != nil || v.drawing {
 		return
 	}
 	parse := func() {
@@ -553,34 +554,55 @@ func (a *app) followCSV(v *viewer) {
 		if !d.transient && !slices.Contains(a.docs, d) {
 			return
 		}
-		v.version = d.buf.Version()
-		v.loaded = true
+		v.drawing = true
+		v.loading++
+		n := v.loading
+		ver := d.buf.Version()
 		raw := d.buf.String()
-		v.size = int64(len(raw))
+		curTK := a.previewThemeKey()
+		vars := a.previewPaletteCSS()
 		sep := ','
 		if strings.EqualFold(filepath.Ext(d.path), ".tsv") {
 			sep = '\t'
 		}
-		rows, cols, truncated, err := parseDelimited(raw, sep)
-		if v.web == nil {
-			v.web = &webPreview{kind: webPreviewCSV}
-		}
-		v.web.themeKey = a.previewThemeKey()
-		if err != nil && len(rows) == 0 {
-			v.err = err.Error()
-			return
-		}
-		v.err = ""
-		v.web.rows = len(rows)
-		if len(rows) > 1 {
-			v.web.rows = len(rows) - 1 // exclude header row from data count
-		}
-		v.web.cols = cols
-		v.web.truncated = truncated
-		v.web.htmlBody = csvPreviewHTML(rows, cols, truncated, a.previewPaletteCSS())
-		if v.web.wv != nil && !v.web.wv.IsDestroyed() {
-			v.web.wv.Page().LoadHTML(v.web.htmlBody, "")
-		}
+		bg.Go(func() {
+			defer recoverCrash()
+			rows, cols, truncated, err := parseDelimited(raw, sep)
+			var htmlBody string
+			if err == nil || len(rows) > 0 {
+				htmlBody = csvPreviewHTML(rows, cols, truncated, vars)
+			}
+			a.post(func() {
+				v.drawing = false
+				if v.loading != n {
+					return
+				}
+				v.version = ver
+				v.loaded = true
+				v.size = int64(len(raw))
+				if v.web == nil {
+					v.web = &webPreview{kind: webPreviewCSV}
+				}
+				v.web.themeKey = curTK
+				if err != nil && len(rows) == 0 {
+					v.err = err.Error()
+					a.invalidate()
+					return
+				}
+				v.err = ""
+				v.web.rows = len(rows)
+				if len(rows) > 1 {
+					v.web.rows = len(rows) - 1 // exclude header row from data count
+				}
+				v.web.cols = cols
+				v.web.truncated = truncated
+				v.web.htmlBody = htmlBody
+				if v.web.wv != nil && !v.web.wv.IsDestroyed() {
+					v.web.wv.Page().LoadHTML(v.web.htmlBody, "")
+				}
+				a.invalidate()
+			})
+		})
 	}
 	if !v.loaded {
 		parse()
@@ -632,8 +654,8 @@ func (a *app) syncSVGWebView(v *viewer) {
 		return
 	}
 	// If native ParseSVG failed (e.g. complex SVG with CSS/filters/viewBox-only),
-	// clear the error on desktop because the WebView renders full SVG!
-	if v.web.wv != nil {
+	// clear the error on desktop even on frame 1 before ensureWebView creates wv.
+	if _, desktopHost := a.host.(*desktop); desktopHost || v.web.wv != nil {
 		v.err = ""
 	}
 	if v.web.svgSource == src && v.web.themeKey == a.previewThemeKey() {
@@ -986,9 +1008,9 @@ html, body {
 <body>
 <div id="stage"><div id="canvas"></div></div>
 <div id="hud">
-  <button id="zout" title="Zoom Out">−</button>
-  <button id="zfit" title="Fit to View">100%%</button>
-  <button id="zin" title="Zoom In">+</button>
+  <button id="zout" title="%s">−</button>
+  <button id="zfit" title="%s">100%%</button>
+  <button id="zin" title="%s">+</button>
 </div>
 <script>
 (function() {
@@ -1113,7 +1135,8 @@ html, body {
 })();
 </script>
 </body>
-</html>`, vars.BG, vars.Chrome, vars.Border, vars.Text, vars.Muted, vars.CheckA, vars.CheckB, string(encoded))
+</html>`, vars.BG, vars.Chrome, vars.Border, vars.Text, vars.Muted, vars.CheckA, vars.CheckB,
+		html.EscapeString(locales.CmdViewZoomOut()), html.EscapeString(locales.FitToView()), html.EscapeString(locales.CmdViewZoomIn()), string(encoded))
 }
 
 // webImagePreviewHTML builds an interactive checkerboard image viewer for
@@ -1232,7 +1255,7 @@ html, body {
     frame.style.display = 'block';
     render(true);
   };
-  img.onerror = function() { post({ err: 'unsupported image format' }); };
+  img.onerror = function() { post({ err: %q }); };
   stage.addEventListener('wheel', function(e) {
     e.preventDefault();
     if (e.ctrlKey || e.metaKey) zoomAt(curScale() * Math.exp(-e.deltaY / 200), e.clientX, e.clientY);
@@ -1259,7 +1282,7 @@ html, body {
 })();
 </script>
 </body>
-</html>`, vars.BG, vars.Chrome, vars.Border, vars.Text, vars.Muted, vars.CheckA, vars.CheckB, string(encodedURL))
+</html>`, vars.BG, vars.Chrome, vars.Border, vars.Text, vars.Muted, vars.CheckA, vars.CheckB, locales.ErrUnsupportedImageFormat(), string(encodedURL))
 }
 
 // audioPreviewHTML builds a clean, themed HTML5 audio player page.
@@ -1311,24 +1334,25 @@ audio { width: 100%%; outline: none; }
 (function() {
   const a = document.getElementById('a');
   const sub = document.getElementById('sub');
+  const baseSub = sub.textContent;
   function post(msg) { window.location.href = 'mayoi-message:' + encodeURIComponent(JSON.stringify(msg)); }
   a.addEventListener('loadedmetadata', function() {
     const d = isFinite(a.duration) ? a.duration : 0;
     if (d > 0) {
       const m = Math.floor(d / 60), s = Math.floor(d %% 60);
-      sub.textContent = (sub.textContent ? sub.textContent + ' · ' : '') + m + ':' + String(s).padStart(2, '0');
+      sub.textContent = (baseSub ? baseSub + ' · ' : '') + m + ':' + String(s).padStart(2, '0');
     }
     post({ duration: d });
   });
   a.addEventListener('error', function() {
     const code = a.error ? a.error.code : 0;
-    post({ err: code ? ('audio error ' + code) : 'unsupported audio format' });
+    post({ err: code ? ('audio error ' + code) : %q });
   });
 })();
 </script>
 </body>
 </html>`, vars.BG, vars.Text, vars.Chrome, vars.Border, vars.Accent, vars.Accent, vars.Muted,
-		html.EscapeString(ext), html.EscapeString(name), html.EscapeString(size), html.EscapeString(mediaURL))
+		html.EscapeString(ext), html.EscapeString(name), html.EscapeString(size), html.EscapeString(mediaURL), locales.ErrUnsupportedAudioFormat())
 }
 
 // fontPreviewHTML builds an interactive @font-face specimen page.
@@ -1387,7 +1411,7 @@ html, body {
   <input id="txt" class="input" type="text" value="The quick brown fox jumps over the lazy dog. 0123456789 敏捷的棕色狐狸">
   <div id="rows"></div>
   <div class="glyphs">
-    <div class="label">Characters</div>
+    <div class="label">%s</div>
     ABCDEFGHIJKLMNOPQRSTUVWXYZ<br>
     abcdefghijklmnopqrstuvwxyz<br>
     0123456789 !@#$%%^&amp;*()-_=+[]{};:'",.&lt;&gt;/?
@@ -1421,7 +1445,7 @@ html, body {
 </body>
 </html>`, html.EscapeString(fontURL), vars.BG, vars.Text, vars.Accent, vars.Accent, vars.Muted,
 		vars.Border, vars.Chrome, vars.Text, vars.Accent, vars.Border, vars.Muted, vars.Muted,
-		html.EscapeString(name), html.EscapeString(ext), html.EscapeString(size))
+		html.EscapeString(name), html.EscapeString(ext), html.EscapeString(size), html.EscapeString(locales.PrefOptDiffHighlightChar()))
 }
 
 // csvPreviewHTML builds a themed, sortable, filterable HTML table for CSV/TSV.
@@ -1474,14 +1498,15 @@ tbody tr:hover td:not(.rn) { background: rgba(127,127,127,0.10); }
 </head>
 <body>
 <div class="bar">
-  <input id="q" type="search" placeholder="Filter rows…">
+  <input id="q" type="search" placeholder="%s">
   <div class="info" id="info"></div>
 </div>
 <div class="scroller">
 <table id="t"><thead><tr><th class="rn">#</th>`,
 		vars.BG, vars.Text, vars.Chrome, vars.Border,
 		vars.Border, vars.BG, vars.Text, vars.Accent, vars.Muted,
-		vars.Border, vars.Border, vars.Chrome, vars.Accent, vars.Muted, vars.Chrome)
+		vars.Border, vars.Border, vars.Chrome, vars.Accent, vars.Muted, vars.Chrome,
+		html.EscapeString(locales.PreviewFilterRows()))
 
 	if len(rows) > 0 {
 		for c := range cols {
@@ -1493,11 +1518,7 @@ tbody tr:hover td:not(.rn) { background: rgba(127,127,127,0.10); }
 		}
 	}
 	b.WriteString(`</tr></thead><tbody>`)
-	start := 1
-	if len(rows) == 1 {
-		start = 1
-	}
-	for i := start; i < len(rows); i++ {
+	for i := 1; i < len(rows); i++ {
 		fmt.Fprintf(&b, `<tr><td class="rn">%d</td>`, i)
 		for c := range cols {
 			val := ""
@@ -1510,7 +1531,7 @@ tbody tr:hover td:not(.rn) { background: rgba(127,127,127,0.10); }
 	}
 	truncNote := ""
 	if truncated {
-		truncNote = fmt.Sprintf(" (showing first %d rows)", maxCSVPreviewRows)
+		truncNote = locales.PreviewShowingFirstRows(maxCSVPreviewRows)
 	}
 	fmt.Fprintf(&b, `</tbody></table></div>
 <script>
@@ -1519,10 +1540,11 @@ tbody tr:hover td:not(.rn) { background: rgba(127,127,127,0.10); }
   const q = document.getElementById('q');
   const info = document.getElementById('info');
   const allRows = Array.from(tbody.rows);
+  const rowsUnit = %q;
   const trunc = %q;
   let sortCol = -1, sortAsc = true;
   function updateInfo(shown) {
-    info.textContent = shown + ' / ' + allRows.length + ' rows' + trunc;
+    info.textContent = shown + ' / ' + allRows.length + ' ' + rowsUnit + trunc;
   }
   updateInfo(allRows.length);
   q.addEventListener('input', function() {
@@ -1554,7 +1576,7 @@ tbody tr:hover td:not(.rn) { background: rgba(127,127,127,0.10); }
 })();
 </script>
 </body>
-</html>`, truncNote)
+</html>`, locales.PreviewRowsUnit(), truncNote)
 	return b.String()
 }
 

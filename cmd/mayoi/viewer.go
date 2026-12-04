@@ -696,6 +696,8 @@ func (a *app) setPreview(d *editor, on bool) {
 	a.rememberTabs()
 }
 
+const maxPreviewModes = 200
+
 // rememberPreviewMode keeps whether a non-Markdown previewable file
 // (HTML, SVG, CSV/TSV, Mermaid) last showed in preview mode, so reopening
 // it restores the same view.
@@ -706,6 +708,14 @@ func (a *app) rememberPreviewMode(d *editor) {
 	}
 	if a.window.PreviewModes == nil {
 		a.window.PreviewModes = map[string]bool{}
+	}
+	if _, exists := a.window.PreviewModes[doc.path]; !exists && len(a.window.PreviewModes) >= maxPreviewModes {
+		for k := range a.window.PreviewModes {
+			delete(a.window.PreviewModes, k)
+			if len(a.window.PreviewModes) < maxPreviewModes {
+				break
+			}
+		}
 	}
 	a.window.PreviewModes[doc.path] = d.preview != nil
 }

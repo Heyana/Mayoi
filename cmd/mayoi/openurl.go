@@ -92,14 +92,16 @@ func isMayoiURL(arg string) bool {
 // file that is not there says so in the window in front, as the link has
 // no other place to tell it.
 func (m *mayoi) openURL(t cli.Target) {
-	if _, err := os.Stat(t.Path); err != nil {
-		if len(m.wins) == 0 {
-			m.openBlankWindow()
+	if !remote.Is(t.Path) {
+		if _, err := os.Stat(t.Path); err != nil {
+			if len(m.wins) == 0 {
+				m.openBlankWindow()
+			}
+			w := m.wins[0]
+			w.do(func() { w.a.fail("%s", locales.FailOpen(filepath.Base(t.Path), err.Error())) })
+			w.show()
+			return
 		}
-		w := m.wins[0]
-		w.do(func() { w.a.fail("%s", locales.FailOpen(filepath.Base(t.Path), err.Error())) })
-		w.show()
-		return
 	}
 	m.openTargets(cli.Request{Paths: []cli.Target{t}}, func(cli.Reply) {})
 }

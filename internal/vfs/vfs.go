@@ -334,6 +334,9 @@ func Look(dirs, files []string) (map[string][]Entry, map[string]error, map[strin
 // Command returns the command that runs a program in dir, on the machine
 // of dir, with env added to its environment and stdin, nil for none, as
 // its input. The caller sets its output.
+// HideWindow configures cmd so Windows does not flash a console window.
+func HideWindow(cmd *exec.Cmd) { hideWindow(cmd) }
+
 func Command(dir string, env []string, stdin io.Reader, name string, args ...string) (*exec.Cmd, error) {
 	return CommandEnvironment(dir, env, nil, stdin, name, args...)
 }

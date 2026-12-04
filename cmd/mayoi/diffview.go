@@ -2619,6 +2619,9 @@ func (a *app) openDiffPreview(v *diffView, f *diffFile, notifyEmpty bool) {
 		a.nextID++
 		doc = newDocument(a.nextID, f.path, text, highlight.New(highlight.Lexer(f.path), a.invalidate))
 		doc.transient = true
+	}
+	v.stopPreviewViewer()
+	if doc.transient {
 		v.markdownDoc = doc
 	}
 	vv := newPreviewViewer(doc)
