@@ -1531,7 +1531,7 @@ tbody tr:hover td:not(.rn) { background: rgba(127,127,127,0.10); }
 	}
 	truncNote := ""
 	if truncated {
-		truncNote = locales.PreviewShowingFirstRows(maxCSVPreviewRows)
+		truncNote = locales.PreviewShowingFirstRows(strconv.Itoa(maxCSVPreviewRows))
 	}
 	fmt.Fprintf(&b, `</tbody></table></div>
 <script>

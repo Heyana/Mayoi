@@ -20646,12 +20646,12 @@ func (msgs Messages) PreviewRowsUnit() string {
 
 // PreviewShowingFirstRows says " (showing first {count} rows)"
 // in the language the app shows.
-func PreviewShowingFirstRows(count int) string {
+func PreviewShowingFirstRows(count string) string {
 	return In(i18n.Locale()).PreviewShowingFirstRows(count)
 }
 
 // PreviewShowingFirstRows says " (showing first {count} rows)"
 // in the language of msgs.
-func (msgs Messages) PreviewShowingFirstRows(count int) string {
+func (msgs Messages) PreviewShowingFirstRows(count string) string {
 	return Catalog.Format(msgs.locale, "previewShowingFirstRows", map[string]any{"count": count})
 }
