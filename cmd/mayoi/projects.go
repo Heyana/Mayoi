@@ -434,6 +434,18 @@ func (f *frame) post(fn func()) {
 	}
 }
 
+// postQuiet runs fn on the window's active app loop without requesting a
+// redraw, so background rail reads that found no visual change do not wake
+// the renderer.
+func (f *frame) postQuiet(fn func()) {
+	f.mu.Lock()
+	a := f.target
+	f.mu.Unlock()
+	if a != nil {
+		a.postQuiet(fn)
+	}
+}
+
 // invalidate requests a redraw on the window's active app.
 func (f *frame) invalidate() {
 	f.mu.Lock()
@@ -456,6 +468,16 @@ func (h *desktop) post(fn func()) {
 	h.mu.Unlock()
 	if f != nil {
 		f.post(fn)
+	}
+}
+
+// postQuiet runs fn in the project's window without requesting a redraw.
+func (h *desktop) postQuiet(fn func()) {
+	h.mu.Lock()
+	f := h.f
+	h.mu.Unlock()
+	if f != nil {
+		f.postQuiet(fn)
 	}
 }
 
@@ -935,8 +957,9 @@ func (f *frame) railView(c *ui.Context, a *app) {
 		names[i] = railTitle(f.m.s, h.a.folder())
 	}
 	var counts, subs float32
+	bgBudget := railMaxBgDispatch
 	for _, h := range tabs {
-		f.railChanges(h)
+		f.railChanges(h, &bgBudget)
 		counts = max(counts, railChipsWidth(railChips(h, p)))
 		if compact {
 			continue
@@ -1225,9 +1248,57 @@ func hasRepository(dir string) bool {
 // every second for a square no one looks at.
 const railChangesEvery = 10 * time.Second
 
+// railBgActiveEvery is how often an inactive project tab that is dirty or
+// was recently worked on refreshes its rail Git counts when many tabs are open.
+const railBgActiveEvery = 30 * time.Second
+
+// railBgIdleEvery is how often an inactive, clean project tab with no recent
+// activity refreshes its rail Git counts when many tabs are open.
+const railBgIdleEvery = 2 * time.Minute
+
+// railIdleAfter is how long a clean inactive tab goes without activity before
+// dropping to railBgIdleEvery.
+const railIdleAfter = 10 * time.Minute
+
+// railManyTabs is the tab count above which inactive tabs use adaptive
+// background refresh intervals instead of polling every railChangesEvery.
+const railManyTabs = 4
+
+// railMaxBgDispatch caps how many periodic background rail Git refreshes
+// start in a single frame so a tick never spawns 20+ git subprocesses at once.
+const railMaxBgDispatch = 3
+
 // railNoRepoEvery is how often a folder that was not in a Git repository
 // is checked again, so non-repo folders do not spawn git every 10 seconds.
-const railNoRepoEvery = time.Minute
+const railNoRepoEvery = 5 * time.Minute
+
+// railLogoRescanEvery is how often a project with no discovered logo is
+// rescanned on the rail.
+const railLogoRescanEvery = 15 * time.Minute
+
+// railGitReads bounds concurrent background rail Git refreshes independently
+// from gitReads so background project tabs never starve the active tab's Git
+// operations or saturate the CPU.
+var railGitReads = make(chan struct{}, 2)
+
+func readRailGit(fn func()) {
+	railGitReads <- struct{}{}
+	defer func() { <-railGitReads }()
+	fn()
+}
+
+// railRefreshInterval returns how often h's rail Git status should be polled.
+// The active tab and small tab sets keep the 10s cadence; with many tabs open,
+// inactive tabs back off based on whether they have changes or recent activity.
+func railRefreshInterval(h *desktop, active bool, totalTabs int, now time.Time) time.Duration {
+	if active || totalTabs <= railManyTabs {
+		return railChangesEvery
+	}
+	if h.changes > 0 || h.ahead > 0 || h.behind > 0 || h.activityAt.IsZero() || now.Sub(h.activityAt) < railIdleAfter {
+		return railBgActiveEvery
+	}
+	return railBgIdleEvery
+}
 
 // railRowH is a project's row: its name, and under it the lines of its
 // work and when it last moved.
@@ -1344,19 +1415,31 @@ func railLinesWidth(h *desktop, p *palette) float32 {
 	return w
 }
 
-// workTreeActivityAt returns the latest real activity time of a local
-// work tree: its HEAD commit time, or the newest modified file's mtime.
-func workTreeActivityAt(head time.Time, st *git.Status) time.Time {
-	act := head
+// workTreeActivityAndMtime returns the latest real activity time of a local
+// work tree (HEAD commit time or newest modified file's mtime) along with the
+// newest modified file's mtime alone.
+func workTreeActivityAndMtime(head time.Time, st *git.Status) (act, maxMtime time.Time) {
+	act = head
 	if st != nil {
 		for _, e := range st.Entries {
 			if info, err := os.Stat(e.Path); err == nil {
-				if mt := info.ModTime(); mt.After(act) {
+				mt := info.ModTime()
+				if mt.After(maxMtime) {
+					maxMtime = mt
+				}
+				if mt.After(act) {
 					act = mt
 				}
 			}
 		}
 	}
+	return act, maxMtime
+}
+
+// workTreeActivityAt returns the latest real activity time of a local
+// work tree: its HEAD commit time, or the newest modified file's mtime.
+func workTreeActivityAt(head time.Time, st *git.Status) time.Time {
+	act, _ := workTreeActivityAndMtime(head, st)
 	return act
 }
 
@@ -1382,7 +1465,7 @@ func railWhen(at, now time.Time) string {
 // railChanges is how many files the project's work tree has changed, read
 // of late in the background: 0 for a project with none, a folder that is
 // no one's, or one not read yet.
-func (f *frame) railChanges(h *desktop) int {
+func (f *frame) railChanges(h *desktop, bgBudget *int) int {
 	dir := h.a.folder()
 	if dir == "" || h.a.conn != nil {
 		// A remote folder is not read from here, nor one with no folder.
@@ -1393,9 +1476,10 @@ func (f *frame) railChanges(h *desktop) int {
 		// projects, and reads them again as it comes back to the front.
 		return h.changes
 	}
+	now := time.Now()
 	// A folder no repository held when last read is not asked again within
 	// railNoRepoEvery, unless a Git command ran here since (such as Init).
-	if h.repoDir == dir && !h.hasRepo && !h.a.railOpAt.After(h.repoAt) && time.Since(h.repoAt) < railNoRepoEvery {
+	if h.repoDir == dir && !h.hasRepo && !h.a.railOpAt.After(h.repoAt) && now.Sub(h.repoAt) < railNoRepoEvery {
 		return 0
 	}
 	// Git did something here since the read: the counts are stale at once,
@@ -1405,19 +1489,20 @@ func (f *frame) railChanges(h *desktop) int {
 	// own field, so the read below only sees a copy of it: a fetch asks a
 	// remote, which only the window in front does, and only when the
 	// preference asks for it.
-	due := f.m.s.RailFetch && time.Since(h.fetchedAt) >= railFetchEvery
+	due := f.m.s.RailFetch && now.Sub(h.fetchedAt) >= railFetchEvery
+	isActive := h == f.active
 	// Reuse the active project's live Git status when it is fresher than any
 	// background fetch, instead of spawning a duplicate git status/diff every
 	// rail tick.
-	if h == f.active && !due && h.a.git.repo != nil && h.a.git.status != nil && (!h.activityAt.IsZero() || !h.a.git.activityAt.IsZero()) &&
+	if isActive && !due && h.a.git.repo != nil && h.a.git.status != nil && (!h.activityAt.IsZero() || !h.a.git.activityAt.IsZero()) &&
 		!h.a.git.read.IsZero() && !h.fetchedAt.After(h.a.git.read) {
 		st := h.a.git.status
 		staleActive := h.changes != len(st.Entries) || h.ahead != st.Ahead || h.behind != st.Behind ||
 			(!h.a.git.activityAt.IsZero() && !h.activityAt.Equal(h.a.git.activityAt))
-		if opened || staleActive || time.Since(h.changesAt) >= railChangesEvery {
+		if opened || staleActive || now.Sub(h.changesAt) >= railChangesEvery {
 			h.changes, h.ahead, h.behind = len(st.Entries), st.Ahead, st.Behind
-			h.hasRepo, h.repoDir, h.repoAt = true, dir, time.Now()
-			h.changesAt = time.Now()
+			h.hasRepo, h.repoDir, h.repoAt = true, dir, now
+			h.changesAt = now
 			if !h.a.git.activityAt.IsZero() {
 				h.activityAt = h.a.git.activityAt
 			}
@@ -1439,14 +1524,42 @@ func (f *frame) railChanges(h *desktop) int {
 		}
 		return h.changes
 	}
-	if h.changesBusy || (!opened && time.Since(h.changesAt) < railChangesEvery) {
+	interval := railRefreshInterval(h, isActive, len(f.tabs), now)
+	if h.changesBusy || (!opened && !h.changesAt.IsZero() && now.Sub(h.changesAt) < interval) {
 		return h.changes
+	}
+	// Stagger periodic background refreshes across ticks so many open project
+	// tabs never spawn a burst of git subprocesses in a single frame.
+	if bgBudget != nil && !isActive && !opened && !h.changesAt.IsZero() {
+		if *bgBudget <= 0 {
+			f.scheduleRailTick()
+			return h.changes
+		}
+		*bgBudget--
 	}
 	// The lines a work tree gained and lost cost a diff of every change,
 	// so they are read less often than the status.
-	dueLines := time.Since(h.linesAt) >= railLinesEvery || h.a.railOpAt.After(h.linesAt)
+	dueLines := now.Sub(h.linesAt) >= railLinesEvery || h.a.railOpAt.After(h.linesAt)
+	cachedRepo := h.railRepo
+	if h.railRepoDir != dir {
+		cachedRepo = nil
+	}
+	prevHead, prevHeadTime := h.railHead, h.railHeadTime
+	prevSt, prevMtime := h.railStatus, h.railMtime
+	prevLinesAt := h.linesAt
+	prevHasRepo := h.hasRepo
+	prevChanges, prevAhead, prevBehind := h.changes, h.ahead, h.behind
+	prevAdded, prevDeleted := h.added, h.deleted
+	prevActivity := h.activityAt
 	h.changesBusy, h.changesGen = true, h.changesGen+1
 	gen := h.changesGen
+	// Arm the next window-wide tick up front so quiet completions that skip
+	// redraw still keep the rail timer running.
+	f.scheduleRailTick()
+	runGit := readRailGit
+	if isActive {
+		runGit = readGit
+	}
 	// A project left alone never draws, and its app runs the work posted
 	// to it only once it does: the window's active app runs it here instead,
 	// so a row shows without a switch to its tab.
@@ -1454,22 +1567,53 @@ func (f *frame) railChanges(h *desktop) int {
 		var r *git.Repo
 		var st *git.Status
 		var added, deleted int
-		var act, linesAt time.Time
-		readGit(func() {
+		var headHash string
+		var headTime, act, maxMtime, linesAt time.Time
+		runGit(func() {
 			var err error
-			r, err = git.Open(dir)
-			if err != nil {
-				return
+			r = cachedRepo
+			if r == nil {
+				r, err = git.Open(dir)
+				if err != nil {
+					return
+				}
 			}
 			// The branch's status says both what the work tree changed
 			// and how far its branch is from its upstream.
-			st, _ = r.Status()
+			st, err = r.Status()
+			if err != nil && cachedRepo != nil {
+				r, err = git.Open(dir)
+				if err != nil {
+					r = nil
+					return
+				}
+				st, err = r.Status()
+			}
+			if err != nil {
+				st = nil
+			}
+			// Reuse cached HEAD commit time when HEAD has not moved to avoid
+			// spawning git log -1 on every idle tick.
+			if st != nil && st.Head != "" && st.Head == prevHead && !prevHeadTime.IsZero() {
+				headHash = prevHead
+				headTime = prevHeadTime
+			} else {
+				headTime = r.HeadTime()
+				if st != nil {
+					headHash = st.Head
+				}
+			}
 			// What the project last moved: its last commit, or a file of
 			// its work tree changed since, which says it was worked on.
-			act = workTreeActivityAt(r.HeadTime(), st)
-			if dueLines {
+			act, maxMtime = workTreeActivityAndMtime(headTime, st)
+			switch {
+			case st != nil && len(st.Entries) == 0:
 				linesAt = time.Now()
-				if num, err := r.WorkNumstat(); err == nil {
+			case dueLines:
+				linesAt = time.Now()
+				if st != nil && prevSt != nil && !prevLinesAt.IsZero() && !opened && st.Equal(prevSt) && maxMtime.Equal(prevMtime) {
+					added, deleted = prevAdded, prevDeleted
+				} else if num, err := r.WorkNumstat(); err == nil {
 					for _, f := range num {
 						added += f.Added
 						deleted += f.Deleted
@@ -1477,12 +1621,36 @@ func (f *frame) railChanges(h *desktop) int {
 				}
 			}
 		})
-		h.post(func() {
+		newHasRepo := r != nil
+		newChanges, newAhead, newBehind := prevChanges, prevAhead, prevBehind
+		if st != nil {
+			newChanges, newAhead, newBehind = len(st.Entries), st.Ahead, st.Behind
+		}
+		newActivity := prevActivity
+		if !act.IsZero() {
+			newActivity = act
+		}
+		newAdded, newDeleted := prevAdded, prevDeleted
+		if !linesAt.IsZero() {
+			newAdded, newDeleted = added, deleted
+		}
+		visualChanged := newHasRepo != prevHasRepo ||
+			newChanges != prevChanges ||
+			newAhead != prevAhead ||
+			newBehind != prevBehind ||
+			newAdded != prevAdded ||
+			newDeleted != prevDeleted ||
+			!newActivity.Equal(prevActivity)
+		apply := func() {
 			if h.changesGen != gen {
 				return
 			}
-			h.changesAt, h.changesBusy = time.Now(), false
-			h.hasRepo, h.repoDir, h.repoAt = r != nil, dir, time.Now()
+			doneAt := time.Now()
+			h.changesAt, h.changesBusy = doneAt, false
+			h.hasRepo, h.repoDir, h.repoAt = r != nil, dir, doneAt
+			h.railRepo, h.railRepoDir = r, dir
+			h.railHead, h.railHeadTime = headHash, headTime
+			h.railStatus, h.railMtime = st, maxMtime
 			if st != nil {
 				h.changes, h.ahead, h.behind = len(st.Entries), st.Ahead, st.Behind
 			}
@@ -1520,7 +1688,12 @@ func (f *frame) railChanges(h *desktop) int {
 			// Schedule a single window-wide tick so the rail keeps up with
 			// work trees changed elsewhere.
 			f.scheduleRailTick()
-		})
+		}
+		if visualChanged || (due && r != nil && st != nil && st.Upstream != "") {
+			h.post(apply)
+		} else {
+			h.postQuiet(apply)
+		}
 	})
 	return h.changes
 }
@@ -2923,15 +3096,15 @@ func decodeDIB(data []byte) (image.Image, error) {
 
 // needsLogoScan reports whether the logo of dir, or the icon of its own
 // at path icon, is yet to be looked for: it was not, it was for another
-// folder or icon, or none was found a minute ago. A folder of a host
-// that is not connected waits for it, but for an icon of its own, which
+// folder or icon, or none was found railLogoRescanEvery ago. A folder of a
+// host that is not connected waits for it, but for an icon of its own, which
 // is this machine's, and for dropping the one it no longer has.
 func (h *desktop) needsLogoScan(dir, icon string) bool {
 	if icon == "" && remote.Is(dir) && !remote.IsConnected(dir) {
 		return h.logoIcon != ""
 	}
 	return !h.logoDone || h.logoDir != dir || h.logoIcon != icon ||
-		h.logoSrc == nil && time.Since(h.logoScannedAt) > time.Minute
+		h.logoSrc == nil && time.Since(h.logoScannedAt) > railLogoRescanEvery
 }
 
 // scanProjectLogo finds the project's favicon or logo in the background,
@@ -2940,6 +3113,7 @@ func (h *desktop) needsLogoScan(dir, icon string) bool {
 // the one building, so its services are set, which a hidden project's
 // may not be.
 func (f *frame) scanProjectLogo(a *app, h *desktop, dir, icon string) {
+	hadLogo := h.logoSrc != nil
 	if h.logoDir != dir {
 		h.logoSrc = nil // not the logo of the folder it was for
 	}
@@ -2958,12 +3132,17 @@ func (f *frame) scanProjectLogo(a *app, h *desktop, dir, icon string) {
 		if src == nil && (!remote.Is(dir) || remote.IsConnected(dir)) {
 			src = loadProjectLogo(dir)
 		}
-		a.post(func() {
+		apply := func() {
 			if h.logoGen != gen {
 				return
 			}
 			h.logoSrc = src
-		})
+		}
+		if src != nil || hadLogo {
+			a.post(apply)
+		} else {
+			a.postQuiet(apply)
+		}
 	})
 }
 

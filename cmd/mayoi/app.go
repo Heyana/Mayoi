@@ -500,6 +500,15 @@ func (a *app) post(fn func()) {
 	sv.Invalidate()
 }
 
+// postQuiet queues fn for the next frame without forcing an immediate redraw.
+// Safe from any goroutine; use for background bookkeeping whose result did not
+// change what the window draws.
+func (a *app) postQuiet(fn func()) {
+	a.mu.Lock()
+	a.queue = append(a.queue, fn)
+	a.mu.Unlock()
+}
+
 // setServices has the app's posts and invalidations draw the frames of
 // the window sv is of, which shows it now.
 func (a *app) setServices(sv ui.Services) {

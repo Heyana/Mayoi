@@ -162,3 +162,44 @@ func TestRemoteEventNamesTheSlashFolder(t *testing.T) {
 		t.Fatalf("pending %#v, want %q", tree.pending, root)
 	}
 }
+
+func TestLocalTreeSetIdleDefersAndFlushes(t *testing.T) {
+	root := t.TempDir()
+	var posted int
+	var gotFiles []string
+	tree := &Tree{
+		Root:     root,
+		children: map[string][]string{root: nil},
+		dirs:     map[string]bool{root: true},
+		loading:  map[string]bool{},
+		post: func(fn func()) {
+			posted++
+			fn()
+		},
+		OnChange: func(changed, removed []string) {
+			gotFiles = append(gotFiles, changed...)
+		},
+	}
+
+	tree.SetIdle(true)
+	file := filepath.Join(root, "a.go")
+	tree.mu.Lock()
+	tree.pending = map[string]bool{}
+	tree.files = map[string]bool{file: true}
+	tree.mu.Unlock()
+
+	// Flushing while idle defers events without calling post.
+	tree.flush()
+	if posted != 0 {
+		t.Fatalf("posted = %d while idle, want 0", posted)
+	}
+
+	// Returning to active flushes coalesced events.
+	tree.SetIdle(false)
+	if posted != 1 {
+		t.Fatalf("posted = %d after waking, want 1", posted)
+	}
+	if !slices.Contains(gotFiles, file) {
+		t.Fatalf("flushed files = %v, want %q", gotFiles, file)
+	}
+}

@@ -36,9 +36,13 @@ const (
 	statsBgEvery    = 5 * time.Minute
 )
 
-// statWorkers is how many projects the panel reads at once: each read runs
-// git, and a window of many repositories must not start them all together.
-const statWorkers = 6
+// statWorkers is how many projects the panel reads at once while open, and
+// statBgWorkers caps background cache refreshes so dozens of open tabs do not
+// spike CPU.
+const (
+	statWorkers   = 6
+	statBgWorkers = 2
+)
 
 // statsAmount is a count of commits, and of the lines they added and
 // deleted.
@@ -205,6 +209,10 @@ func (st *statsState) read(now time.Time) {
 	gen := st.gen + 1
 	st.busy, st.gen = true, gen
 	prev := st.reads
+	workers := statBgWorkers
+	if st.open {
+		workers = statWorkers
+	}
 	since := now.Add(-statSpanLong[statSpans-1])
 	reads := make([]*statRead, len(dirs))
 	// Each project reads on its own: a repository of thousands of commits
@@ -224,9 +232,8 @@ func (st *statsState) read(now time.Time) {
 				}
 			})
 		}
-		// A few projects read at a time: a rail of many repositories reads
-		// them six at once rather than all at once.
-		sem := make(chan struct{}, statWorkers)
+		// A few projects read at a time: background refreshes stay gentle on CPU.
+		sem := make(chan struct{}, workers)
 		for i := range dirs {
 			sem <- struct{}{}
 			wg.Add(1)
@@ -325,8 +332,15 @@ func readOneStat(dir string, old *statRead, now time.Time) *statRead {
 		return old
 	}
 	since := now.Add(-statSpanLong[statSpans-1])
+	head := r.Head()
+	out := &statRead{Dir: dir, At: now, Head: head}
+	if old != nil && !old.At.IsZero() && old.Head != "" && head == old.Head {
+		// HEAD has not moved since the last read: reuse cached commits without
+		// spawning git config, merge-base, or log.
+		out.Commits = within(old.Commits, since)
+		return tidy(out)
+	}
 	me := r.Identity()
-	out := &statRead{Dir: dir, At: now, Head: r.Head()}
 	if old != nil && !old.At.IsZero() && r.Holds(old.Head) {
 		// By where the commits are, not by when they are dated: one
 		// dated before the read before still counts, as an amend or a

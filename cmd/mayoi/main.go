@@ -9,6 +9,7 @@ import (
 	"maps"
 	"mayoi/internal/bg"
 	"mayoi/internal/cli"
+	"mayoi/internal/git"
 	"mayoi/internal/keymap"
 	"mayoi/internal/remote"
 	"mayoi/internal/settings"
@@ -80,6 +81,18 @@ type desktop struct {
 	hasRepo bool
 	repoDir string
 	repoAt  time.Time
+	// railRepo caches the opened repository for railRepoDir so background
+	// rail refreshes do not fork git rev-parse on every tick.
+	railRepo    *git.Repo
+	railRepoDir string
+	// railHead and railHeadTime cache HEAD's committer time so git log -1
+	// only runs when HEAD moves.
+	railHead     string
+	railHeadTime time.Time
+	// railStatus and railMtime remember the last work tree status and newest
+	// changed-file mtime so WorkNumstat skips clean or unchanged trees.
+	railStatus *git.Status
+	railMtime  time.Time
 }
 
 // lifecycle is how far the app, or a window, is along closing: open,

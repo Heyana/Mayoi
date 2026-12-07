@@ -89,8 +89,12 @@ type Tree struct {
 	gone    map[string]bool // paths removed
 	timer   *bg.Timer
 	closed  bool
-	// idle is set while the tree's window is not in front.
-	idle bool
+	// idle is set while the tree's window or project tab is not in front.
+	// Local trees defer fsnotify flushes until SetIdle(false) so background
+	// tabs do not wake the main window on every file write.
+	idle      bool
+	idleDirty bool
+	idleFull  bool
 }
 
 // NewTree opens the tree of root. post runs a function on the main thread.
@@ -395,15 +399,34 @@ func (t *Tree) event(name string, created, removed, written bool) {
 	}
 }
 
+// idleEventsCap bounds how many file/dir events a background local tree
+// buffers while idle before falling back to a full refresh on wake.
+const idleEventsCap = 256
+
 func (t *Tree) flush() {
 	t.mu.Lock()
-	dirs, files, gone := t.pending, t.files, t.gone
-	t.pending, t.files, t.gone, t.timer = nil, nil, nil, nil
-	closed := t.closed
-	t.mu.Unlock()
-	if closed {
+	if t.closed {
+		t.pending, t.files, t.gone, t.timer = nil, nil, nil, nil
+		t.mu.Unlock()
 		return
 	}
+	if !t.remote && t.idle {
+		t.timer = nil
+		t.idleDirty = true
+		if len(t.pending)+len(t.files)+len(t.gone) > idleEventsCap {
+			t.idleFull = true
+			t.pending, t.files, t.gone = nil, nil, nil
+		}
+		t.mu.Unlock()
+		return
+	}
+	dirs, files, gone := t.pending, t.files, t.gone
+	t.pending, t.files, t.gone, t.timer = nil, nil, nil, nil
+	t.mu.Unlock()
+	t.deliver(dirs, files, gone)
+}
+
+func (t *Tree) deliver(dirs, files, gone map[string]bool) {
 	t.post(func() {
 		if t.remote {
 			// The folders read, at one round trip.
@@ -494,17 +517,30 @@ func stampOf(info fs.FileInfo) *stamp {
 const IdlePolls = 4
 
 // SetIdle has a remote tree poll less often while its window is not in
-// front, and at once as it comes back.
+// front, and pauses local fsnotify flushes for inactive project tabs until
+// they return to the front.
 func (t *Tree) SetIdle(idle bool) {
-	if !t.remote {
-		return
-	}
 	t.mu.Lock()
 	was := t.idle
 	t.idle = idle
+	if t.remote || !(was && !idle && t.idleDirty) {
+		t.mu.Unlock()
+		if t.remote && was && !idle {
+			t.poll(false)
+		}
+		return
+	}
+	full := t.idleFull
+	dirs, files, gone := t.pending, t.files, t.gone
+	t.idleDirty, t.idleFull = false, false
+	t.pending, t.files, t.gone = nil, nil, nil
 	t.mu.Unlock()
-	if was && !idle {
-		t.poll(false)
+	if full {
+		t.Refresh()
+		return
+	}
+	if len(dirs) > 0 || len(files) > 0 || len(gone) > 0 {
+		t.deliver(dirs, files, gone)
 	}
 }
 

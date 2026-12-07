@@ -2554,3 +2554,29 @@ func TestPrepareLoadedFileMeasuresWidestAndCRLF(t *testing.T) {
 		t.Errorf("widest=%d, want %d", prep.widest, want)
 	}
 }
+
+func TestRailRefreshIntervalAdaptive(t *testing.T) {
+	now := time.Now()
+	cleanIdle := &desktop{activityAt: now.Add(-time.Hour)}
+	cleanRecent := &desktop{activityAt: now.Add(-2 * time.Minute)}
+	dirtyIdle := &desktop{changes: 2, activityAt: now.Add(-time.Hour)}
+
+	// Active tab and small tab sets keep the 10s interval.
+	if got := railRefreshInterval(cleanIdle, true, 26, now); got != railChangesEvery {
+		t.Fatalf("active tab interval = %v, want %v", got, railChangesEvery)
+	}
+	if got := railRefreshInterval(cleanIdle, false, railManyTabs, now); got != railChangesEvery {
+		t.Fatalf("small tab set interval = %v, want %v", got, railChangesEvery)
+	}
+	// With many tabs open, dirty or recently active inactive tabs use 30s.
+	if got := railRefreshInterval(cleanRecent, false, 26, now); got != railBgActiveEvery {
+		t.Fatalf("recent inactive interval = %v, want %v", got, railBgActiveEvery)
+	}
+	if got := railRefreshInterval(dirtyIdle, false, 26, now); got != railBgActiveEvery {
+		t.Fatalf("dirty inactive interval = %v, want %v", got, railBgActiveEvery)
+	}
+	// Clean inactive tabs idle past railIdleAfter back off to 2m.
+	if got := railRefreshInterval(cleanIdle, false, 26, now); got != railBgIdleEvery {
+		t.Fatalf("clean idle inactive interval = %v, want %v", got, railBgIdleEvery)
+	}
+}
