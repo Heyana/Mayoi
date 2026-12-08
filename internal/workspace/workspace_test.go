@@ -203,3 +203,40 @@ func TestLocalTreeSetIdleDefersAndFlushes(t *testing.T) {
 		t.Fatalf("flushed files = %v, want %q", gotFiles, file)
 	}
 }
+
+func TestLocalTreeSetIdleOverflowCallsOnFullRefresh(t *testing.T) {
+	root := t.TempDir()
+	var fullRefreshes int
+	tree := &Tree{
+		Root:     root,
+		children: map[string][]string{},
+		dirs:     map[string]bool{root: true},
+		loading:  map[string]bool{},
+		post: func(fn func()) {
+			fn()
+		},
+		OnFullRefresh: func() {
+			fullRefreshes++
+		},
+	}
+
+	tree.SetIdle(true)
+	tree.mu.Lock()
+	tree.pending = map[string]bool{}
+	tree.files = map[string]bool{}
+	for i := 0; i <= idleEventsCap; i++ {
+		tree.files[filepath.Join(root, "f"+string(rune('a'+i%26))+string(rune('0'+i/26)))] = true
+	}
+	tree.mu.Unlock()
+
+	tree.flush()
+	if fullRefreshes != 0 {
+		t.Fatalf("fullRefreshes = %d while idle, want 0", fullRefreshes)
+	}
+
+	tree.SetIdle(false)
+	if fullRefreshes != 1 {
+		t.Fatalf("fullRefreshes = %d after waking from overflow, want 1", fullRefreshes)
+	}
+}
+

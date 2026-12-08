@@ -60,6 +60,9 @@ type Tree struct {
 	// OnChange is called on the main thread with the files that changed
 	// on disk, and those removed.
 	OnChange func(changed, removed []string)
+	// OnFullRefresh is called on the main thread when a local idle tree
+	// buffered too many events and fell back to a full refresh on wake.
+	OnFullRefresh func()
 	// IsOpen reports whether the explorer shows a folder open: a remote
 	// tree reads again only the folders that show. nil for all.
 	IsOpen func(dir string) bool
@@ -534,9 +537,16 @@ func (t *Tree) SetIdle(idle bool) {
 	dirs, files, gone := t.pending, t.files, t.gone
 	t.idleDirty, t.idleFull = false, false
 	t.pending, t.files, t.gone = nil, nil, nil
+	if t.timer != nil {
+		t.timer.Stop()
+		t.timer = nil
+	}
 	t.mu.Unlock()
 	if full {
 		t.Refresh()
+		if t.OnFullRefresh != nil {
+			t.post(t.OnFullRefresh)
+		}
 		return
 	}
 	if len(dirs) > 0 || len(files) > 0 || len(gone) > 0 {

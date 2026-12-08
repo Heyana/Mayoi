@@ -58,6 +58,7 @@ type scmWorktree struct {
 	local  bool
 	status *git.Status
 	stat   map[string]git.FileStat
+	mtime  time.Time
 	// groups are the files of status in each group of the view, fileCount
 	// how many of them changed once each, and lines the lines they gained
 	// and lost: worked out once per read, as a row of it asks for them
@@ -91,6 +92,7 @@ type worktreeRead struct {
 	repo      *git.Repo
 	st        *git.Status
 	stat      map[string]git.FileStat
+	mtime     time.Time
 	groups    [groupCount][]git.Entry
 	fileCount int
 	lines     git.FileStat
@@ -99,9 +101,9 @@ type worktreeRead struct {
 
 // readWorktree opens a worktree and reads its status, its lines, and the
 // counts of its files, within the reads the work trees here run at once
-// together (#149). Its lines are counted again only when its status
-// changed.
-func readWorktree(wt git.Worktree, prev *git.Status, prevStat map[string]git.FileStat) worktreeRead {
+// together (#149). Its lines are counted again when its status or any
+// changed file's mtime moved.
+func readWorktree(wt git.Worktree, prev *git.Status, prevStat map[string]git.FileStat, prevMtime time.Time) worktreeRead {
 	var out worktreeRead
 	readGit(func() {
 		r, err := git.Open(wt.Path)
@@ -117,7 +119,9 @@ func readWorktree(wt git.Worktree, prev *git.Status, prevStat map[string]git.Fil
 		}
 		out.st = st
 		if len(st.Entries) > 0 {
-			if prev != nil && prevStat != nil && st.Equal(prev) {
+			_, maxMtime := workTreeActivityAndMtime(time.Time{}, st)
+			out.mtime = maxMtime
+			if prev != nil && prevStat != nil && st.Equal(prev) && maxMtime.Equal(prevMtime) {
 				out.stat = prevStat
 			} else {
 				out.stat, _ = r.WorkNumstat()
@@ -234,7 +238,7 @@ func (a *gitContext) listScmWorktrees(w *scmWorktrees, listed []git.Worktree, of
 		if old := worktreeAt(prev, t.Path); old != nil && old.wt.Prunable == t.Prunable && old.local == next.local {
 			// A worktree read before keeps its counts while it is read
 			// again, rather than falling back to "…" every refresh.
-			next.status, next.stat = old.status, old.stat
+			next.status, next.stat, next.mtime = old.status, old.stat, old.mtime
 			next.groups, next.fileCount, next.lines = old.groups, old.fileCount, old.lines
 		}
 		trees = append(trees, next)
@@ -335,12 +339,12 @@ func (a *gitContext) startScmWorktreeRead(t *scmWorktree) {
 		return
 	}
 	t.reading, t.err = true, ""
-	wt, prev, prevStat := t.wt, t.status, t.stat
+	wt, prev, prevStat, prevMtime := t.wt, t.status, t.stat, t.mtime
 	repo, request := w.repo, w.request
 	bg.Go(func() {
 		defer recoverCrash()
-		r := readWorktree(wt, prev, prevStat)
-		unchanged := r.err == nil && prev != nil && prev.Equal(r.st) && maps.Equal(prevStat, r.stat)
+		r := readWorktree(wt, prev, prevStat, prevMtime)
+		unchanged := r.err == nil && prev != nil && prev.Equal(r.st) && maps.Equal(prevStat, r.stat) && r.mtime.Equal(prevMtime)
 		apply := func() {
 			if w.repo != repo || w.request != request {
 				return
@@ -355,6 +359,7 @@ func (a *gitContext) startScmWorktreeRead(t *scmWorktree) {
 				w.gen++
 				return
 			}
+			tw.mtime = r.mtime
 			// The same changes as those shown: no row is made again, nor
 			// the context of a diff of the worktree replaced.
 			if tw.status != nil && tw.status.Equal(r.st) && maps.Equal(tw.stat, r.stat) {

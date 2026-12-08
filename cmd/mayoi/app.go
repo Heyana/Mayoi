@@ -613,6 +613,7 @@ func (a *app) openFolder(dir string) {
 	a.loadFolderPrefs(dir)
 	a.tree = workspace.NewTree(dir, a.post)
 	a.tree.OnChange = a.diskChanged
+	a.tree.OnFullRefresh = a.diskFullRefresh
 	a.tree.IsOpen = a.explorerDirVisible
 	a.tree.Load(dir)
 	a.files = ui.OutlineState[string]{Indent: treeStep}
@@ -852,6 +853,37 @@ func (a *app) diskChanged(changed, removed []string) {
 		}
 	}
 	a.workTreeFilesChanged(all)
+}
+
+// diskFullRefresh reloads open clean documents, image viewers, and workspace
+// indexes after an idle local tree dropped individual events over idleEventsCap.
+func (a *app) diskFullRefresh() {
+	a.repositories.scan.Invalidate()
+	a.indexRead.Invalidate()
+	a.ignoredRead.Invalidate()
+	for _, v := range a.imageViewers() {
+		if _, err := os.Stat(v.path); err != nil && !remote.Is(v.path) {
+			v.diskGone = true
+		} else {
+			v.diskGone = false
+			a.loadImage(v)
+		}
+	}
+	for _, d := range a.docs {
+		if d.path == "" {
+			continue
+		}
+		if _, err := os.Stat(d.path); err != nil && !remote.Is(d.path) {
+			d.diskGone = true
+			continue
+		}
+		d.diskGone = false
+		if d.dirty() || d.unread() {
+			continue
+		}
+		a.reloadDoc(d)
+	}
+	a.workTreeFilesChanged(nil)
 }
 
 // mayHoldWorkTree reports whether a path made or gone under a folder that

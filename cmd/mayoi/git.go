@@ -295,6 +295,7 @@ func (a *gitContext) refreshGit() {
 	if !a.app.blurred && !g.metaRead.Running() && now.Sub(g.checked) >= every {
 		g.metaRead.Invalidate()
 	}
+	canQuiet := a.app.rail != nil && a.app.settings.ProjectTabs
 	if r := g.repo; g.metaRead.Start(r) {
 		g.checked = now
 		prevMeta, prevRefsMeta := g.meta, g.refsMeta
@@ -315,7 +316,7 @@ func (a *gitContext) refreshGit() {
 					a.tookGitMeta(t, refs)
 				}
 			}
-			if err == nil && (!t.Equal(prevMeta) || !refs.Equal(prevRefsMeta)) {
+			if !canQuiet || (err == nil && (!t.Equal(prevMeta) || !refs.Equal(prevRefsMeta))) {
 				a.app.post(apply)
 			} else {
 				a.app.postQuiet(apply)
@@ -447,7 +448,7 @@ func (a *gitContext) refreshGit() {
 				g.remotes, g.remotesOf = remotes, config
 			}
 		}
-		if visualChanged {
+		if !canQuiet || visualChanged {
 			a.app.post(apply)
 		} else {
 			a.app.postQuiet(apply)

@@ -329,6 +329,7 @@ func (f *frame) add(h *desktop) {
 	// for here: its flags start clear, so its row reads again and never
 	// stays busy.
 	h.changesAt, h.changesBusy, h.fetchBusy = time.Time{}, false, false
+	h.changesGen++
 	h.a.stats, f.stats.f = &f.stats, f
 	f.tabs = append(f.tabs, h)
 	h.a.rail = func(c *ui.Context) { f.railView(c, h.a) }
@@ -369,6 +370,7 @@ func (f *frame) activate(h *desktop) {
 	f.setTarget()
 	// Its square counts its changes anew, as a switch shows it.
 	h.changesAt, h.changesBusy = time.Time{}, false
+	h.changesGen++
 	a := h.a
 	a.setBlurred(false)
 	// Its files may have changed meanwhile, and the keyboard goes back to
@@ -1634,6 +1636,7 @@ func (f *frame) railChanges(h *desktop, bgBudget *int) int {
 		if !linesAt.IsZero() {
 			newAdded, newDeleted = added, deleted
 		}
+		doneAt := time.Now()
 		visualChanged := newHasRepo != prevHasRepo ||
 			newChanges != prevChanges ||
 			newAhead != prevAhead ||
@@ -1645,7 +1648,6 @@ func (f *frame) railChanges(h *desktop, bgBudget *int) int {
 			if h.changesGen != gen {
 				return
 			}
-			doneAt := time.Now()
 			h.changesAt, h.changesBusy = doneAt, false
 			h.hasRepo, h.repoDir, h.repoAt = r != nil, dir, doneAt
 			h.railRepo, h.railRepoDir = r, dir
