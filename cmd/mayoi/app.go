@@ -795,7 +795,8 @@ func (a *app) saveAll() {
 // diskChanged follows files changed on disk: an open document without
 // changes of its own shows the file's new text.
 func (a *app) diskChanged(changed, removed []string) {
-	for _, path := range append(slices.Clone(changed), removed...) {
+	all := append(slices.Clone(changed), removed...)
+	for _, path := range all {
 		if filepath.Base(path) == ".gitmodules" || a.git.repo == nil && a.mayHoldWorkTree(path) {
 			a.repositories.scan.Invalidate()
 		}
@@ -816,8 +817,8 @@ func (a *app) diskChanged(changed, removed []string) {
 			}
 		}
 	}
-	a.diffsOnDisk(append(changed, removed...))
-	a.searchAgain(append(changed, removed...))
+	a.diffsOnDisk(all)
+	a.searchAgain(all)
 	// An image shows the file's new picture, or that it is gone.
 	for _, v := range a.imageViewers() {
 		switch {
@@ -850,7 +851,7 @@ func (a *app) diskChanged(changed, removed []string) {
 			}
 		}
 	}
-	a.gitChanged()
+	a.workTreeFilesChanged(all)
 }
 
 // mayHoldWorkTree reports whether a path made or gone under a folder that

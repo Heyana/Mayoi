@@ -1227,7 +1227,7 @@ func (a *app) refreshDiffFile(v *diffView, f *diffFile) bool {
 	}
 	old, new := f.old, f.new
 	path, orig, base, peerPath := f.path, f.entry.Orig, f.base, f.peerPath
-	sub, dirty := f.entry.Submodule(), f.entry.Dirty()
+	sub, dirty, untracked := f.entry.Submodule(), f.entry.Dirty(), f.entry.Untracked()
 	whitespace := a.diffWhitespaceOf()
 	var hash, parent string
 	if cm := v.commit; cm != nil {
@@ -1288,7 +1288,11 @@ func (a *app) refreshDiffFile(v *diffView, f *diffFile) bool {
 		} else if readGit {
 			switch base {
 			case diffIndex:
-				old.text, oldRaw, old.ok = read("", path)
+				if untracked {
+					old.text, oldRaw, old.ok = "", nil, false
+				} else {
+					old.text, oldRaw, old.ok = read("", path)
+				}
 			case diffCommit:
 				old.text, oldRaw, old.ok = "", nil, false
 				if parent != "" {

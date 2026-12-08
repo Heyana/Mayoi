@@ -52,10 +52,14 @@ type gitState struct {
 	// set of changed files and their status letters stayed the same.
 	workStat      map[string]git.FileStat
 	workStatStale bool
+	workStatVer   uint64
 	// groups are the files of status in each group of the source control
 	// view, worked out for the status groupsOf.
-	groups   [groupCount][]git.Entry
-	groupsOf *git.Status
+	groups        [groupCount][]git.Entry
+	groupsOf      *git.Status
+	groupStats    [groupCount]git.FileStat
+	groupStatsOf  *git.Status
+	groupStatsVer uint64
 	// mergeDone are the files of the command in progress that the merge
 	// view staged as resolved, by path, and mergeDoneOp the command they
 	// belong to: a list of the files in conflict has them resolved, until
@@ -293,6 +297,7 @@ func (a *gitContext) refreshGit() {
 	}
 	if r := g.repo; g.metaRead.Start(r) {
 		g.checked = now
+		prevMeta, prevRefsMeta := g.meta, g.refsMeta
 		bg.Go(func() {
 			defer recoverCrash()
 			var t, refs time.Time
@@ -302,14 +307,19 @@ func (a *gitContext) refreshGit() {
 			} else {
 				t, refs, err = remoteGitMeta(r)
 			}
-			a.app.post(func() {
+			apply := func() {
 				if !g.metaRead.Done(r) || g.repo != r {
 					return
 				}
 				if err == nil {
 					a.tookGitMeta(t, refs)
 				}
-			})
+			}
+			if err == nil && (!t.Equal(prevMeta) || !refs.Equal(prevRefsMeta)) {
+				a.app.post(apply)
+			} else {
+				a.app.postQuiet(apply)
+			}
 		})
 	}
 	a.refreshHistory()
@@ -332,6 +342,9 @@ func (a *gitContext) refreshGit() {
 	// changes or a file save/Git operation marks workStatStale.
 	prevSt, prevStat := g.status, g.workStat
 	prevHeadTime, prevHeadOf := g.headTime, g.headOf
+	prevActivity := g.activityAt
+	prevBranches, prevTags := g.branches, g.tags
+	prevStashes, prevWorktrees, prevRemotes := g.stashes, g.worktrees, g.remotes
 	recountStat := g.workStatStale
 	g.workStatStale = false
 	bg.Go(func() {
@@ -396,7 +409,15 @@ func (a *gitContext) refreshGit() {
 				}
 			}
 		})
-		a.app.post(func() {
+		visualChanged := err == nil && (!prevSt.Equal(st) ||
+			!maps.Equal(prevStat, workStat) ||
+			(local && !act.Equal(prevActivity)) ||
+			!slices.Equal(prevBranches, refs.Branches) ||
+			!slices.Equal(prevTags, refs.Tags) ||
+			(stashesErr == nil && !slices.Equal(prevStashes, stashes)) ||
+			(readWorktrees && worktreesErr == nil && !slices.Equal(prevWorktrees, worktrees)) ||
+			(readRemotes && remotesErr == nil && !slices.Equal(prevRemotes, remotes)))
+		apply := func() {
 			if !g.statusRead.Done(r) || g.repo != r {
 				return
 			}
@@ -410,6 +431,7 @@ func (a *gitContext) refreshGit() {
 			}
 			if !maps.Equal(g.workStat, workStat) {
 				g.workStat = workStat
+				g.workStatVer++
 				if a.app != nil && a.git == &a.app.git {
 					a.app.railOpAt = time.Now()
 				}
@@ -424,7 +446,12 @@ func (a *gitContext) refreshGit() {
 			if readRemotes && remotesErr == nil {
 				g.remotes, g.remotesOf = remotes, config
 			}
-		})
+		}
+		if visualChanged {
+			a.app.post(apply)
+		} else {
+			a.app.postQuiet(apply)
+		}
 	})
 }
 

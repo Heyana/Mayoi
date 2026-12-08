@@ -29,6 +29,37 @@ func (a *app) gitChanged() {
 		ctx.gitChanged()
 	}
 }
+
+// workTreeFilesChanged invalidates status and line stats for the repositories
+// containing paths after on-disk edits, without forcing a full HEAD/ref/diff
+// invalidation across unchanged files and panels.
+func (a *app) workTreeFilesChanged(paths []string) {
+	a.railOpAt = time.Now()
+	if len(paths) == 0 {
+		for _, ctx := range a.rootRepositoryList() {
+			ctx.git.statusRead.Invalidate()
+			ctx.git.workStatStale = true
+		}
+		return
+	}
+	seen := make(map[*gitState]bool, 2)
+	for _, p := range paths {
+		ctx := a.repositoryForPath(p)
+		if ctx.git.repo == nil || seen[ctx.git] {
+			continue
+		}
+		seen[ctx.git] = true
+		ctx.git.statusRead.Invalidate()
+		ctx.git.workStatStale = true
+		for _, parent := range a.repositories.contexts {
+			if parent.git.repo != nil && parent.git != ctx.git && !seen[parent.git] && parent.git.repo.Contains(ctx.git.repo.Root) {
+				seen[parent.git] = true
+				parent.git.statusRead.Invalidate()
+				parent.git.workStatStale = true
+			}
+		}
+	}
+}
 func (a *app) gitDo(busy string, fn func(r *git.Repo) error, then func()) {
 	a.repository().gitDo(busy, fn, then)
 }

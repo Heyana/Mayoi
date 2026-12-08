@@ -271,19 +271,31 @@ func (a *gitContext) scmRows() []scmRow {
 
 // groupStat adds up the lines the files of a group gained and lost: those
 // of the changes, staged and not, of the files Git does not track yet, and
-// of the commits of the history.
+// of the commits of the history. Totals are cached per status and workStat
+// generation so headers do not rescan every changed file on each frame.
 func (a *gitContext) groupStat(g scmGroup) git.FileStat {
 	if g == groupCommits {
 		return a.git.historyStat
 	}
-	var st git.FileStat
-	for _, e := range a.groupEntries()[g] {
-		if s, ok := a.git.workStat[e.Path]; ok {
-			st.Added += s.Added
-			st.Deleted += s.Deleted
+	gs := a.git
+	if gs.groupStatsOf != gs.status || gs.groupStatsVer != gs.workStatVer {
+		var totals [groupCount]git.FileStat
+		groups := a.groupEntries()
+		for i := range groupCommits {
+			var st git.FileStat
+			for _, e := range groups[i] {
+				if s, ok := gs.workStat[e.Path]; ok {
+					st.Added += s.Added
+					st.Deleted += s.Deleted
+				}
+			}
+			totals[i] = st
 		}
+		gs.groupStats = totals
+		gs.groupStatsOf = gs.status
+		gs.groupStatsVer = gs.workStatVer
 	}
-	return st
+	return gs.groupStats[g]
 }
 
 // scmDir is a folder of the tree of a group's changes: its folders and

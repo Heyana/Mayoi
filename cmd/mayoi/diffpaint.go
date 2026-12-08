@@ -746,6 +746,8 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 			// Along the right edge, the hunks of every file.
 			if total := v.tops[len(rows)]; total > 1 {
 				right := vx + view.W - 10
+				lastY0, lastY1 := int(-1), int(-1)
+				var lastCol ui.Color
 				for _, at := range v.starts {
 					s := rows[at]
 					end := at
@@ -762,6 +764,11 @@ func (a *app) diffPaneUI(c *ui.Context, v *diffView) {
 					case hk.BLen == 0:
 						col = p.removed
 					}
+					py0, py1 := int(y0), int(y0+hh)
+					if col == lastCol && py0 >= lastY0 && py1 <= lastY1 {
+						continue
+					}
+					lastCol, lastY0, lastY1 = col, py0, py1
 					pt.Fill(ui.Rect{X: right, Y: y0, W: 3, H: hh}, col, 0)
 				}
 				// And the cards of the notes.
@@ -1448,7 +1455,7 @@ var (
 )
 
 // maxLabels bounds labels: past it, they are shaped anew.
-const maxLabels = 256
+const maxLabels = 1024
 
 // labelShape returns s shaped in a bold font of size, from labels.
 func labelShape(s string, size float32) shapedLabel {

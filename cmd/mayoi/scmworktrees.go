@@ -117,7 +117,11 @@ func readWorktree(wt git.Worktree, prev *git.Status, prevStat map[string]git.Fil
 		}
 		out.st = st
 		if len(st.Entries) > 0 {
-			out.stat, _ = r.WorkNumstat()
+			if prev != nil && prevStat != nil && st.Equal(prev) {
+				out.stat = prevStat
+			} else {
+				out.stat, _ = r.WorkNumstat()
+			}
 		}
 		out.groups = groupStatus(st)
 		out.fileCount = worktreeFileCount(out.groups)
@@ -336,7 +340,8 @@ func (a *gitContext) startScmWorktreeRead(t *scmWorktree) {
 	bg.Go(func() {
 		defer recoverCrash()
 		r := readWorktree(wt, prev, prevStat)
-		a.app.post(func() {
+		unchanged := r.err == nil && prev != nil && prev.Equal(r.st) && maps.Equal(prevStat, r.stat)
+		apply := func() {
 			if w.repo != repo || w.request != request {
 				return
 			}
@@ -361,7 +366,12 @@ func (a *gitContext) startScmWorktreeRead(t *scmWorktree) {
 				a.app.rememberWorktreeGit(wt.Path, r.repo, r.st, r.stat)
 			}
 			w.gen++
-		})
+		}
+		if unchanged {
+			a.app.postQuiet(apply)
+		} else {
+			a.app.post(apply)
+		}
 	})
 }
 
