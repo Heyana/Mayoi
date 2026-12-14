@@ -201,3 +201,51 @@ func TestFileRemoteURL(t *testing.T) {
 	check(false, "https://github.com/upstream/repo/blob/topic/x/b.txt#L2-L4")
 	check(true, "https://github.com/upstream/repo/blob/"+hash+"/b.txt#L2-L4")
 }
+
+func TestRepoWebURL(t *testing.T) {
+	cases := map[string]string{
+		"https://github.com/Heyana/Mayoi.git":                  "https://github.com/Heyana/Mayoi",
+		"git@github.com:Heyana/Mayoi.git":                      "https://github.com/Heyana/Mayoi",
+		"ssh://git@github.com/Heyana/Mayoi.git":                "https://github.com/Heyana/Mayoi",
+		"ssh://git@ssh.github.com:443/Heyana/Mayoi.git":        "https://github.com/Heyana/Mayoi",
+		"ssh://git@gitlab.example.com:2222/group/sub/repo.git": "https://gitlab.example.com/group/sub/repo",
+		"http://git.internal:3000/team/service.git":            "http://git.internal:3000/team/service",
+		"git@gitee.com:org/project.git":                        "https://gitee.com/org/project",
+		"https://bitbucket.org/team/repo/":                     "https://bitbucket.org/team/repo",
+	}
+	for raw, want := range cases {
+		got, err := RepoWebURL(raw)
+		if err != nil || got != want {
+			t.Errorf("RepoWebURL(%q) = %q, %v; want %q", raw, got, err, want)
+		}
+	}
+	for _, bad := range []string{
+		"",
+		"/tmp/bare.git",
+		"ftp://example.com/owner/repo.git",
+		"https://github.com/",
+	} {
+		if got, err := RepoWebURL(bad); err == nil {
+			t.Errorf("RepoWebURL(%q) accepted => %q", bad, got)
+		}
+	}
+}
+
+func TestRepoRemoteURL(t *testing.T) {
+	r, git := repo(t)
+	hash := actionHash(t, r, "HEAD")
+	if _, err := r.RepoRemoteURL(); err == nil {
+		t.Fatal("accepted repository without remotes")
+	}
+	git("remote", "add", "origin", "git@github.com:origin/repo.git")
+	git("remote", "add", "upstream", "https://gitlab.example.com/group/repo.git")
+	if got, err := r.RepoRemoteURL(); err != nil || got != "https://github.com/origin/repo" {
+		t.Fatalf("RepoRemoteURL() = %q, %v; want origin URL", got, err)
+	}
+	git("update-ref", "refs/remotes/upstream/main", hash)
+	git("config", "branch.main.remote", "upstream")
+	git("config", "branch.main.merge", "refs/heads/main")
+	if got, err := r.RepoRemoteURL(); err != nil || got != "https://gitlab.example.com/group/repo" {
+		t.Fatalf("RepoRemoteURL() = %q, %v; want upstream URL", got, err)
+	}
+}

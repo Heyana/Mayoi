@@ -1944,6 +1944,9 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 		if mn.Item(revealLabel()).Disabled(dir == "" || remote.Is(dir)).Chosen() {
 			a.host.reveal(dir)
 		}
+		if mn.Item(locales.RailOpenOnRemote()).Disabled(dir == "" || (h.repoDir == dir && !h.hasRepo)).Chosen() {
+			a.post(func() { a.openProjectOnRemote(h, dir) })
+		}
 		if mn.Item(locales.CopyPath()).Disabled(dir == "").Chosen() {
 			a.services.WriteClipboard(hostPath(dir))
 		}

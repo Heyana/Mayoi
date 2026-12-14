@@ -172,3 +172,44 @@ func (a *app) activeFileOnRemote(permalink bool) {
 		a.fileOnRemote(t.path(), t.ed, permalink)
 	}
 }
+
+// openProjectOnRemote opens dir's Git repository on its remote hosting
+// service in the default browser, reusing an already-opened Repo when one
+// matches dir so inactive project rail tabs work without switching to them.
+func (a *app) openProjectOnRemote(h *desktop, dir string) {
+	if dir == "" {
+		return
+	}
+	target := a
+	if h != nil && h.a != nil {
+		target = h.a
+	}
+	if !target.online() {
+		a.fail("%s", locales.NotConnectedTo(target.conn.Host))
+		return
+	}
+	var cached *git.Repo
+	if h != nil && h.railRepo != nil && h.railRepoDir == dir {
+		cached = h.railRepo
+	} else if target.git.repo != nil && target.root == dir {
+		cached = target.git.repo
+	}
+	bg.Go(func() {
+		r := cached
+		var err error
+		if r == nil {
+			r, err = git.Open(dir)
+		}
+		var link string
+		if err == nil {
+			link, err = r.RepoRemoteURL()
+		}
+		a.post(func() {
+			if err != nil {
+				a.gitFailed(err)
+				return
+			}
+			a.services.OpenURL(link)
+		})
+	})
+}

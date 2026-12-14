@@ -20655,3 +20655,23 @@ func PreviewShowingFirstRows(count string) string {
 func (msgs Messages) PreviewShowingFirstRows(count string) string {
 	return Catalog.Format(msgs.locale, "previewShowingFirstRows", map[string]any{"count": count})
 }
+
+// RailOpenOnRemote says "Open on Remote"
+// in the language the app shows.
+func RailOpenOnRemote() string { return In(i18n.Locale()).RailOpenOnRemote() }
+
+// RailOpenOnRemote says "Open on Remote"
+// in the language of msgs.
+func (msgs Messages) RailOpenOnRemote() string {
+	return Catalog.Format(msgs.locale, "railOpenOnRemote", nil)
+}
+
+// CmdGitOpenRepoOnRemote says "Open Repository on Remote"
+// in the language the app shows.
+func CmdGitOpenRepoOnRemote() string { return In(i18n.Locale()).CmdGitOpenRepoOnRemote() }
+
+// CmdGitOpenRepoOnRemote says "Open Repository on Remote"
+// in the language of msgs.
+func (msgs Messages) CmdGitOpenRepoOnRemote() string {
+	return Catalog.Format(msgs.locale, "cmdGitOpenRepoOnRemote", nil)
+}

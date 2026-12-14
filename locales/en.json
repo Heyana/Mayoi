@@ -2271,5 +2271,7 @@
   "errUnsupportedVideoFormat": "unsupported video format",
   "previewFilterRows": "Filter rows…",
   "previewRowsUnit": "rows",
-  "previewShowingFirstRows": " (showing first {count} rows)"
+  "previewShowingFirstRows": " (showing first {count} rows)",
+  "railOpenOnRemote": "Open on Remote",
+  "cmdGitOpenRepoOnRemote": "Open Repository on Remote"
 }

@@ -2043,5 +2043,7 @@
   "errUnsupportedVideoFormat": "不支持的视频格式",
   "previewFilterRows": "筛选行…",
   "previewRowsUnit": "行",
-  "previewShowingFirstRows": "（仅显示前 {count} 行）"
+  "previewShowingFirstRows": "（仅显示前 {count} 行）",
+  "railOpenOnRemote": "在远端打开",
+  "cmdGitOpenRepoOnRemote": "在远端打开仓库"
 }

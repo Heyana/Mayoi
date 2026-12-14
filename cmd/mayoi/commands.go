@@ -198,6 +198,7 @@ func (a *app) commandsIn(t locales.Messages) []command {
 		{"git.newIssue", t.CmdGitNewIssue(), "", func() { a.newIssue(a.repository()) }},
 		{"git.blame", t.CmdGitBlame(), "", a.toggleBlame},
 		{"git.openFileOnRemote", t.CmdGitOpenFileOnRemote(), "", func() { a.activeFileOnRemote(false) }},
+		{"git.openRepoOnRemote", t.CmdGitOpenRepoOnRemote(), "", func() { a.openProjectOnRemote(nil, a.root) }},
 		{"git.copyPermalink", t.CmdGitCopyPermalink(), "", func() { a.activeFileOnRemote(true) }},
 		{"git.init", t.CmdGitInit(), "", a.initRepo},
 		{"git.publishRepo", t.CmdGitPublishRepo(), "", a.askPublishRepo},

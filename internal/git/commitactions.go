@@ -106,6 +106,59 @@ func FileWebURL(rawURL, ref, rel string, from, to int) (string, error) {
 	return (&url.URL{Scheme: "https", Host: host, Path: path + segment + ref + "/" + rel, Fragment: frag}).String(), nil
 }
 
+// RepoWebURL maps a remote repository URL (HTTPS, HTTP, SSH, or SCP-like)
+// to a credential-free HTTP(S) web URL for the repository root.
+func RepoWebURL(rawURL string) (string, error) {
+	rawURL = strings.TrimSpace(rawURL)
+	if rawURL == "" {
+		return "", fmt.Errorf("invalid remote URL")
+	}
+	isSSH := false
+	if !strings.Contains(rawURL, "://") {
+		left, right, ok := strings.Cut(rawURL, ":")
+		if !ok || !strings.Contains(left, "@") {
+			return "", fmt.Errorf("unsupported remote URL")
+		}
+		rawURL = "ssh://" + left + "/" + right
+		isSSH = true
+	}
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return "", fmt.Errorf("invalid remote URL")
+	}
+	scheme := strings.ToLower(u.Scheme)
+	switch scheme {
+	case "https", "http":
+	case "ssh":
+		scheme = "https"
+		isSSH = true
+	default:
+		return "", fmt.Errorf("unsupported remote URL scheme")
+	}
+	host := strings.ToLower(u.Hostname())
+	if host == "" {
+		return "", fmt.Errorf("invalid remote URL")
+	}
+	if isSSH && host == "ssh.github.com" {
+		host = "github.com"
+	}
+	// Preserve explicit HTTP(S) ports for self-hosted instances, but drop SSH ports.
+	netHost := host
+	if !isSSH && u.Port() != "" {
+		netHost = host + ":" + u.Port()
+	}
+	path := strings.TrimSuffix(strings.Trim(u.Path, "/"), ".git")
+	if path == "" {
+		return "", fmt.Errorf("invalid repository path")
+	}
+	for _, part := range strings.Split(path, "/") {
+		if part == "" || part == "." || part == ".." {
+			return "", fmt.Errorf("invalid repository path")
+		}
+	}
+	return (&url.URL{Scheme: scheme, Host: netHost, Path: "/" + path}).String(), nil
+}
+
 func isCommitID(s string) bool {
 	if len(s) != 40 && len(s) != 64 {
 		return false
@@ -274,4 +327,21 @@ func (r *Repo) FileRemoteURL(path string, from, to int, permalink bool) (string,
 		}
 	}
 	return FileWebURL(raw, ref, r.Rel(path), from, to)
+}
+
+// RepoRemoteURL returns the web URL of the repository on the hosting
+// service of the current upstream's remote, else origin's, or the first remote's.
+func (r *Repo) RepoRemoteURL() (string, error) {
+	names, err := r.Remotes()
+	if err != nil {
+		return "", err
+	}
+	if len(names) == 0 {
+		return "", fmt.Errorf("this repository has no remote")
+	}
+	raw, _, err := r.remoteURL(names, "")
+	if err != nil {
+		return "", err
+	}
+	return RepoWebURL(raw)
 }
