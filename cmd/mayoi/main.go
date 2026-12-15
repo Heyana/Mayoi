@@ -74,6 +74,9 @@ type desktop struct {
 	// behind, and fetchBusy while that fetch runs.
 	fetchedAt time.Time
 	fetchBusy bool
+	// railOpBusy is "push" or "pull" while a background push/pull started
+	// directly from a rail chip is running for this project.
+	railOpBusy string
 	// hasRepo is whether Git found a repository for its folder when its
 	// changes were last read, repoDir the folder it looked in, and repoAt
 	// when: a folder no repository holds is not asked in every frame, and

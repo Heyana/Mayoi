@@ -2580,3 +2580,159 @@ func TestRailRefreshIntervalAdaptive(t *testing.T) {
 		t.Fatalf("clean idle inactive interval = %v, want %v", got, railBgIdleEvery)
 	}
 }
+
+// Clicking the ↑N chip on an active project row pushes directly to its remote
+// and clears the ahead badge.
+func TestRailChipClickPushesActiveProject(t *testing.T) {
+	hs := newHarness(t, true)
+	gitCmd := hs.gitRepo()
+	bare := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", "--bare", "-b", "main", bare).CombinedOutput(); err != nil {
+		t.Fatalf("git init --bare: %v\n%s", err, out)
+	}
+	gitCmd("remote", "add", "origin", bare)
+	gitCmd("push", "-q", "-u", "origin", "main")
+	writeLines(t, hs.path("chip-push.go"), 3)
+	gitCmd("add", "chip-push.go")
+	gitCmd("commit", "-q", "-m", "ahead one")
+
+	_, tabs, tt := railFixture(t, hs.root, workspaceFixture(t))
+	deadline := time.Now().Add(5 * time.Second)
+	for (tabs[0].ahead != 1 || tabs[0].a.git.status == nil || tabs[0].a.git.status.Ahead != 1) && time.Now().Before(deadline) {
+		step(tt)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if tabs[0].ahead != 1 {
+		t.Fatalf("before click: rail ahead=%d, want 1", tabs[0].ahead)
+	}
+
+	if err := tt.Click(locales.ScmPushCount(1)); err != nil {
+		t.Fatalf("click push chip %q: %v (texts: %v)", locales.ScmPushCount(1), err, tt.Texts())
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for tabs[0].ahead != 0 && time.Now().Before(deadline) {
+		step(tt)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if tabs[0].ahead != 0 {
+		t.Fatalf("after click: rail ahead=%d, want 0", tabs[0].ahead)
+	}
+}
+
+// Clicking the ↑N or ↓N chip on an inactive project row pushes or pulls
+// directly in the background without switching the active project tab.
+func TestRailChipClickPushesAndPullsInactiveProjectWithoutSwitching(t *testing.T) {
+	activeDir := workspaceFixture(t)
+	otherDir := filepath.Join(t.TempDir(), "bg-repo")
+	if err := os.MkdirAll(otherDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	gitRun := func(dir string, args ...string) string {
+		t.Helper()
+		cmd := exec.Command("git", append([]string{"-C", dir, "-c", "user.email=t@t", "-c", "user.name=t"}, args...)...)
+		out, err := cmd.CombinedOutput()
+		if err != nil {
+			t.Fatalf("git %v: %v\n%s", args, err, out)
+		}
+		return string(out)
+	}
+	bare := t.TempDir()
+	if out, err := exec.Command("git", "init", "-q", "--bare", "-b", "main", bare).CombinedOutput(); err != nil {
+		t.Fatalf("git init --bare: %v\n%s", err, out)
+	}
+	gitRun(otherDir, "init", "-q", "-b", "main")
+	writeLines(t, filepath.Join(otherDir, "main.go"), 3)
+	gitRun(otherDir, "add", "main.go")
+	gitRun(otherDir, "commit", "-q", "-m", "initial")
+	gitRun(otherDir, "remote", "add", "origin", bare)
+	gitRun(otherDir, "push", "-q", "-u", "origin", "main")
+
+	// Make one unpushed commit on the inactive repo (ahead 1).
+	writeLines(t, filepath.Join(otherDir, "local.go"), 3)
+	gitRun(otherDir, "add", "local.go")
+	gitRun(otherDir, "commit", "-q", "-m", "local ahead")
+
+	f, tabs, tt := railFixture(t, activeDir, otherDir)
+	deadline := time.Now().Add(5 * time.Second)
+	for tabs[1].ahead != 1 && time.Now().Before(deadline) {
+		step(tt)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if tabs[1].ahead != 1 {
+		t.Fatalf("before push click: inactive ahead=%d, want 1", tabs[1].ahead)
+	}
+
+	r, ok := tt.Find(locales.ScmPushCount(1))
+	if !ok {
+		t.Fatalf("inactive push chip %q not found: %v", locales.ScmPushCount(1), tt.Texts())
+	}
+	if dir := os.Getenv("SHOTS"); dir != "" {
+		tt.Move(r.X+r.W/2, r.Y+r.H/2)
+		for range 8 {
+			step(tt)
+		}
+		out, err := os.Create(filepath.Join(dir, "rail-chip-hover.png"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		png.Encode(out, tt.Image())
+		out.Close()
+	}
+	if err := tt.Click(locales.ScmPushCount(1)); err != nil {
+		t.Fatalf("click inactive push chip %q: %v", locales.ScmPushCount(1), err)
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for (tabs[1].ahead != 0 || tabs[1].railOpBusy != "") && time.Now().Before(deadline) {
+		step(tt)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if tabs[1].ahead != 0 {
+		t.Fatalf("after inactive push click: ahead=%d, want 0", tabs[1].ahead)
+	}
+	if f.active != tabs[0] {
+		t.Fatalf("clicking inactive push chip switched active tab to %q", f.active.a.folder())
+	}
+
+	// Now create a commit on another clone, push to bare, and fetch in otherDir so it is behind 1.
+	cloneDir := t.TempDir()
+	if out, err := exec.Command("git", "clone", "-q", bare, cloneDir).CombinedOutput(); err != nil {
+		t.Fatalf("git clone: %v\n%s", err, out)
+	}
+	writeLines(t, filepath.Join(cloneDir, "remote.go"), 5)
+	gitRun(cloneDir, "add", "remote.go")
+	gitRun(cloneDir, "commit", "-q", "-m", "remote commit")
+	gitRun(cloneDir, "push", "-q", "origin", "main")
+	gitRun(otherDir, "fetch", "-q", "origin")
+
+	for tabs[1].changesBusy {
+		step(tt)
+		time.Sleep(5 * time.Millisecond)
+	}
+	tabs[1].changesAt = time.Time{}
+	deadline = time.Now().Add(5 * time.Second)
+	for tabs[1].behind != 1 && time.Now().Before(deadline) {
+		step(tt)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if tabs[1].behind != 1 {
+		t.Fatalf("before pull click: inactive behind=%d, want 1", tabs[1].behind)
+	}
+
+	if err := tt.Click(locales.ScmPullCount(1)); err != nil {
+		t.Fatalf("click inactive pull chip %q: %v (texts: %v)", locales.ScmPullCount(1), err, tt.Texts())
+	}
+	deadline = time.Now().Add(5 * time.Second)
+	for (tabs[1].behind != 0 || tabs[1].railOpBusy != "") && time.Now().Before(deadline) {
+		step(tt)
+		time.Sleep(5 * time.Millisecond)
+	}
+	if tabs[1].behind != 0 {
+		t.Fatalf("after inactive pull click: behind=%d, want 0", tabs[1].behind)
+	}
+	if f.active != tabs[0] {
+		t.Fatalf("clicking inactive pull chip switched active tab to %q", f.active.a.folder())
+	}
+	if _, err := os.Stat(filepath.Join(otherDir, "remote.go")); err != nil {
+		t.Fatalf("pulled file remote.go missing from inactive repo: %v", err)
+	}
+}

@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Clicking the ahead (`↑`) or behind (`↓`) badge on a project rail row pushes or pulls directly without switching tabs.
 - Added **Open on Remote** to the project rail context menu and command palette (`git.openRepoOnRemote`).
 - Added **Compact View** (`view.compact`) and responsive narrow-width layout: in half-screen or narrow windows, the project rail and sidebar expand to fill the window while collapsing the right editor/diff area and keeping open tabs intact.
 - HTML files (`.html`, `.htm`) now support live preview with local CSS, JS and image assets (`⇧⌘V`), in both editor tabs and single-file diffs, with preview state persisted across file switches and restarts.

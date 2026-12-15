@@ -328,7 +328,7 @@ func (f *frame) add(h *desktop) {
 	// Work left in flight as the project's last window closed is not waited
 	// for here: its flags start clear, so its row reads again and never
 	// stays busy.
-	h.changesAt, h.changesBusy, h.fetchBusy = time.Time{}, false, false
+	h.changesAt, h.changesBusy, h.fetchBusy, h.railOpBusy = time.Time{}, false, false, ""
 	h.changesGen++
 	h.a.stats, f.stats.f = &f.stats, f
 	f.tabs = append(f.tabs, h)
@@ -1329,11 +1329,22 @@ const railFetchEvery = 30 * time.Minute
 // railChipSize is the size of the counts at the end of a row.
 const railChipSize float32 = 9.5
 
+// railChipKind identifies what a rail count chip represents and whether
+// clicking it triggers a direct Git action.
+type railChipKind int
+
+const (
+	railChipChanges railChipKind = iota
+	railChipPush
+	railChipPull
+)
+
 // railChip is a count at the right end of a project's row, in the color it
 // reads in.
 type railChip struct {
 	text string
 	col  ui.Color
+	kind railChipKind
 }
 
 // railChips are the counts of a project's branch, as its row draws them:
@@ -1341,15 +1352,155 @@ type railChip struct {
 func railChips(h *desktop, p *palette) []railChip {
 	var cs []railChip
 	if h.ahead > 0 {
-		cs = append(cs, railChip{railCount("\u2191", h.ahead), p.accent})
+		cs = append(cs, railChip{railCount("\u2191", h.ahead), p.accent, railChipPush})
 	}
 	if h.behind > 0 {
-		cs = append(cs, railChip{railCount("\u2193", h.behind), p.modified})
+		cs = append(cs, railChip{railCount("\u2193", h.behind), p.modified, railChipPull})
 	}
 	if h.changes > 0 {
-		cs = append(cs, railChip{railCount("\u25cf", h.changes), p.danger})
+		cs = append(cs, railChip{railCount("\u25cf", h.changes), p.danger, railChipChanges})
 	}
 	return cs
+}
+
+// railChipBusy reports whether the given rail chip action is currently
+// running for project h.
+func railChipBusy(h *desktop, kind railChipKind) bool {
+	switch kind {
+	case railChipPush:
+		return h.railOpBusy == "push" || (h.a != nil && h.a.git.busy == locales.BusyPushing())
+	case railChipPull:
+		return h.railOpBusy == "pull" || (h.a != nil && h.a.git.busy == locales.BusyPulling())
+	}
+	return false
+}
+
+// railAnyBusy reports whether any push/pull or Git command is currently
+// running for project h.
+func railAnyBusy(h *desktop) bool {
+	return h.railOpBusy != "" || (h.a != nil && h.a.git.busy != "")
+}
+
+// railRunGitOp runs a direct push or pull triggered by clicking a project
+// row's ahead (↑) or behind (↓) chip, supporting both active and inactive
+// projects without switching tabs.
+func (f *frame) railRunGitOp(a *app, h *desktop, kind railChipKind) {
+	if railAnyBusy(h) {
+		return
+	}
+	if h == f.active && h.a.git.repo != nil && h.a.git.status != nil {
+		ctx := h.a.rootRepository()
+		if !ctx.git.canMutate() {
+			return
+		}
+		switch kind {
+		case railChipPush:
+			ctx.push()
+		case railChipPull:
+			ctx.pull()
+		}
+		return
+	}
+	dir := h.a.folder()
+	if dir == "" || h.a.conn != nil {
+		return
+	}
+	op := "push"
+	if kind == railChipPull {
+		op = "pull"
+	}
+	h.railOpBusy = op
+	f.invalidate()
+	cachedRepo := h.railRepo
+	if h.railRepoDir != dir {
+		cachedRepo = nil
+	}
+	projName := railTitle(f.m.s, dir)
+	bg.Go(func() {
+		defer recoverCrash()
+		r := cachedRepo
+		var err error
+		if r == nil {
+			r, err = git.Open(dir)
+		}
+		var st, afterSt *git.Status
+		var pulled int
+		if err == nil {
+			st, err = r.Status()
+		}
+		if err == nil && st.Op != "" {
+			err = errors.New(locales.ScmOpInProgress(opTitle(st.Op)))
+		}
+		if err == nil {
+			switch kind {
+			case railChipPush:
+				if st.Branch == "" {
+					err = errors.New(locales.CheckOutToPush())
+				} else {
+					err = r.Push(st.Branch, st.Upstream != "")
+				}
+			case railChipPull:
+				before := r.Head()
+				err = r.Pull()
+				if err == nil && before != "" {
+					pulled = r.Count(before, "HEAD")
+				}
+			}
+		}
+		if err == nil && r != nil {
+			afterSt, _ = r.Status()
+		}
+		h.post(func() {
+			h.railOpBusy = ""
+			h.changesAt = time.Time{}
+			h.a.railOpAt = time.Now()
+			if r != nil {
+				h.railRepo, h.railRepoDir = r, dir
+			}
+			if afterSt != nil {
+				h.changes, h.ahead, h.behind = len(afterSt.Entries), afterSt.Ahead, afterSt.Behind
+				h.railStatus = afterSt
+			}
+			if h.a.git.repo != nil {
+				h.a.gitChanged()
+			}
+			dst := a
+			if f.active != nil {
+				dst = f.active.a
+			}
+			prefix := ""
+			if h != f.active && projName != "" {
+				prefix = projName + ": "
+			}
+			if err != nil {
+				msg := err.Error()
+				if len(msg) > 400 {
+					msg = msg[:400] + "…"
+				}
+				if git.NeedsAuth(err) {
+					msg += "\n" + locales.GitNeedsAuth()
+				}
+				dst.fail("%s", prefix+msg)
+				f.invalidate()
+				return
+			}
+			switch kind {
+			case railChipPush:
+				if st.Upstream != "" {
+					dst.tell(note{message: prefix + locales.PushedTo(st.Branch, st.Upstream)})
+				} else {
+					dst.tell(note{message: prefix + locales.Published(st.Branch)})
+				}
+			case railChipPull:
+				if pulled > 0 {
+					dst.tell(note{message: prefix + locales.PulledCommits(pulled)})
+				} else {
+					dst.tell(note{message: prefix + locales.AlreadyUpToDate()})
+				}
+			}
+			f.invalidate()
+		})
+	})
 }
 
 // railCount is the count of n, as a row has room for it.
@@ -1387,10 +1538,10 @@ func railRow(rows string) (h, nameY, subY float32) {
 func railLines(h *desktop, p *palette) []railChip {
 	var cs []railChip
 	if h.added > 0 {
-		cs = append(cs, railChip{"+" + railLinesCount(h.added), p.added})
+		cs = append(cs, railChip{text: "+" + railLinesCount(h.added), col: p.added})
 	}
 	if h.deleted > 0 {
-		cs = append(cs, railChip{"\u2212" + railLinesCount(h.deleted), p.removed})
+		cs = append(cs, railChip{text: "\u2212" + railLinesCount(h.deleted), col: p.removed})
 	}
 	return cs
 }
@@ -1769,7 +1920,8 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 	}
 	// The row leaves the rail's inset at both edges: it is the rail's
 	// width less both.
-	b := ui.ButtonBase(c.Key(fmt.Sprintf("project-%d", h.a.window.ID))).Width(f.rail() - 2*railInset).Height(rowH).Shrink(0).
+	rowW := f.rail() - 2*railInset
+	b := ui.ButtonBase(c.Key(fmt.Sprintf("project-%d", h.a.window.ID))).Width(rowW).Height(rowH).Shrink(0).
 		Label(name).Description(railDescription(where, work)).Drag(railDrag{h})
 	f.railTip(c, a, b, name, where, keys, dirty, work, alert, h.a.alertState, alertCol, conn, connCol)
 	f.railDrop(b, a, h)
@@ -1829,6 +1981,13 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 	}
 	dotCol := b.AnimateColor("markCol", markCol, ui.Animation{Duration: motionMove})
 	ground := railGround(p)
+	chips := railChips(h, p)
+	anyBusy := railAnyBusy(h)
+	chipClicked := false
+	alpha := float32(1)
+	if dragged {
+		alpha = 0.4
+	}
 	b.Draw(func(pt *ui.Painter, r ui.Rect) {
 		if over {
 			// Where the square dragged goes: before this one.
@@ -1836,10 +1995,6 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 		}
 		sh := max(float32(railSquare), r.H-4) - 2*sink
 		sq := ui.Rect{X: r.X, Y: r.Y + (r.H-sh)/2, W: max(r.W, sh), H: sh}
-		alpha := float32(1)
-		if dragged {
-			alpha = 0.4
-		}
 		// The row shown is the window's chosen row, under a ring of its
 		// accent, not a slab of the project's color.
 		wash := p.active.Alpha(fill * alpha)
@@ -1930,16 +2085,77 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 			pt.Fill(d, p.text.Alpha(0.85), 5)
 		}
 		// At the row's end, what the project's branch has to do: the
-		// commits to push, to pull, and the files changed.
-		if cs := railChips(h, p); len(cs) > 0 {
-			x := sq.X + sq.W - 8 - railChipsWidth(cs)
-			for _, c := range cs {
-				l := labelShape(c.text, railChipSize)
-				pt.Glyphs(l.glyphs, x, r.Y+nameY+l.mid, c.col.Alpha(alpha))
+		// commits to push and pull are interactive child buttons; the
+		// changed-file count is painted here.
+		if len(chips) > 0 {
+			x := sq.X + sq.W - 8 - railChipsWidth(chips)
+			for _, ch := range chips {
+				l := labelShape(ch.text, railChipSize)
+				if ch.kind == railChipChanges {
+					pt.Glyphs(l.glyphs, x, r.Y+nameY+l.mid, ch.col.Alpha(alpha))
+				}
 				x += l.w + 8
 			}
 		}
 	})
+	if len(chips) > 0 {
+		b.Children(func() {
+			const padX float32 = 3.5
+			const btnH float32 = 18
+			x := rowW - 8 - railChipsWidth(chips)
+			for _, ch := range chips {
+				l := labelShape(ch.text, railChipSize)
+				if ch.kind == railChipPush || ch.kind == railChipPull {
+					thisBusy := railChipBusy(h, ch.kind)
+					var key, tip string
+					if ch.kind == railChipPush {
+						key = "chip-push"
+						tip = locales.ScmPushCount(h.ahead)
+						if thisBusy {
+							tip = locales.BusyPushing()
+						}
+					} else {
+						key = "chip-pull"
+						tip = locales.ScmPullCount(h.behind)
+						if thisBusy {
+							tip = locales.BusyPulling()
+						}
+					}
+					cb := ui.ButtonBase(c.Key(key)).Absolute().Left(x-padX).Top(nameY-btnH/2).
+						Size(l.w+2*padX, btnH).Radius(4).Justify(ui.Center).AlignItems(ui.Center).
+						Label(tip).Tooltip(tip).Disabled(anyBusy)
+					switch {
+					case anyBusy:
+					case cb.Pressed():
+						cb.Background(ch.col.Alpha(0.24))
+					case cb.Hovered():
+						cb.Background(ch.col.Alpha(0.15))
+					}
+					cb.Transition(hoverFade)
+					pressPose(cb)
+					col := ch.col
+					text := ch.text
+					w := l.w
+					cb.Children(func() {
+						if thisBusy {
+							ui.Spinner(c).Size(10, 10).TextColor(col)
+							return
+						}
+						ui.Box(c).Size(w, btnH).Draw(func(pt *ui.Painter, r ui.Rect) {
+							s := labelShape(text, railChipSize)
+							pt.Glyphs(s.glyphs, r.X, r.Y+r.H/2+s.mid, col.Alpha(alpha))
+						})
+					})
+					if cb.Clicked() {
+						chipClicked = true
+						kind := ch.kind
+						a.post(func() { f.railRunGitOp(a, h, kind) })
+					}
+				}
+				x += l.w + 8
+			}
+		})
+	}
 	b.ContextMenu(func(mn *ui.Menu) {
 		if mn.Item(revealLabel()).Disabled(dir == "" || remote.Is(dir)).Chosen() {
 			a.host.reveal(dir)
@@ -1984,7 +2200,7 @@ func (f *frame) railTab(c *ui.Context, a *app, h *desktop, i int, label string) 
 			a.post(func() { f.confirmCloseOthers(a, h) })
 		}
 	})
-	if b.Clicked() {
+	if b.Clicked() && !chipClicked {
 		f.activate(h)
 	}
 }
