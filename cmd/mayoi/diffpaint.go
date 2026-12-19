@@ -1180,11 +1180,38 @@ func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCar
 			b.Children(func() { ui.RichText(c, hash).SingleLine() })
 		}}
 	}
+	filesChip := func(dot bool) cardPiece {
+		txt := locales.CardFilesChanged(len(v.files))
+		col := p.muted
+		if a.window.CommitFilesOpen {
+			col = p.accent
+		}
+		s := label(txt, 500, col)
+		tip := a.withKey(locales.DiffToggleCommitFiles(), "git.toggleCommitFiles")
+		return cardPiece{w: measure(s) + 11 + 4 + 12, dot: dot, show: func() {
+			b := ui.ButtonBase(c.Key("card-files")).Height(18).Padding(0, 6).Gap(4).Radius(5).AlignItems(ui.Center).
+				Label(txt).Tooltip(tip)
+			switch {
+			case a.window.CommitFilesOpen:
+				b.Background(p.accent.Alpha(0.12))
+			case b.Hovered():
+				b.Background(p.hover)
+			}
+			if b.Clicked() {
+				a.post(a.toggleCommitFiles)
+			}
+			b.Transition(hoverFade)
+			b.Children(func() {
+				ui.Icon(c, iconListTree).FontSize(11).TextColor(col).Shrink(0)
+				ui.RichText(c, s).SingleLine()
+			})
+		}}
+	}
 	var pieces []cardPiece
 	if cm.from != "" {
 		// A comparison: its two commits, and what changed between them.
 		pieces = append(pieces, hashChip(cm.from, false), text(label("→", 400, p.muted), false), hashChip(cm.hash, false),
-			text(label(locales.CardFilesChanged(len(v.files)), 400, p.muted), true))
+			filesChip(true))
 		pieces = append(pieces, commitStatPieces(cm.stat, p, label, text)...)
 		return a.finishCommitCard(c, v, k, w, pieces)
 	}
@@ -1255,7 +1282,7 @@ func (a *app) layOutCommitCard(c *ui.Context, v *diffView, w float32) *commitCar
 	if len(info.Parents) > 1 {
 		pieces = append(pieces, text(label(locales.CardMergeOf(len(info.Parents)), 400, p.muted), true))
 	}
-	pieces = append(pieces, text(label(locales.CardFilesChanged(len(v.files)), 400, p.muted), true))
+	pieces = append(pieces, filesChip(true))
 	pieces = append(pieces, commitStatPieces(cm.stat, p, label, text)...)
 	return a.finishCommitCard(c, v, k, w, pieces)
 }

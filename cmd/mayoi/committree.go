@@ -41,11 +41,13 @@ type commitTreeRow struct {
 }
 
 // commitFilesLeast is how narrow the panel of a commit's files may be,
+// commitFilesCollapsedW is the width of its collapsed right-edge strip,
 // and diffLeast how narrow the diff beside it: a tab narrower than both
 // shows no panel.
 const (
-	commitFilesLeast = 140
-	diffLeast        = 240
+	commitFilesLeast      = 140
+	commitFilesCollapsedW = 32
+	diffLeast             = 240
 )
 
 // showsCommitFiles reports whether a diff shows the panel of its files:
@@ -72,21 +74,87 @@ func (a *app) diffViewUI(c *ui.Context, v *diffView) {
 }
 
 // diffBodyUI is a diff with the panel of its files beside it when it is a
-// commit's.
+// commit's: expanded when open, or a slim status strip on the right edge
+// when collapsed so the file count and expand action stay visible in place.
 func (a *app) diffBodyUI(c *ui.Context, v *diffView) {
-	if !a.showsCommitFiles(v) {
+	if v.commit == nil || len(v.files) == 0 {
 		a.diffPaneUI(c, v)
 		return
 	}
+	open := a.showsCommitFiles(v)
+	need := commitFilesCollapsedW + diffLeast
+	if open {
+		need = commitFilesLeast + diffLeast
+	}
 	row := ui.Row(c.Key("diff-files")).Fill()
 	width := row.Bounds().W
-	if width > 0 && width < commitFilesLeast+diffLeast {
+	if width > 0 && width < float32(need) {
 		row.Children(func() { a.diffPaneUI(c, v) })
 		return
 	}
 	row.Children(func() {
 		ui.Box(c.Key("diff-main")).Grow(1).Shrink(1).MinWidth(0).FillHeight().Children(func() { a.diffPaneUI(c, v) })
-		a.commitFilesUI(c, v, width)
+		if open {
+			a.commitFilesUI(c, v, width)
+		} else {
+			a.commitFilesCollapsedUI(c, v)
+		}
+	})
+}
+
+// compactStatCount formats a line count for narrow rail badges.
+func compactStatCount(n int) string {
+	switch {
+	case n >= 10000:
+		return fmt.Sprintf("%dk", n/1000)
+	case n >= 1000:
+		return fmt.Sprintf("%.1fk", float64(n)/1000)
+	default:
+		return fmt.Sprint(n)
+	}
+}
+
+// commitFilesCollapsedUI renders a narrow right-edge strip when a commit's
+// files panel is collapsed, showing its file count and diff stats in place
+// so one click expands the panel.
+func (a *app) commitFilesCollapsedUI(c *ui.Context, v *diffView) {
+	p := a.pal
+	tip := a.withKey(locales.DiffToggleCommitFiles(), "git.toggleCommitFiles")
+	ui.Column(c.Key("commit-files-collapsed-rail")).Width(commitFilesCollapsedW).Shrink(0).FillHeight().
+		Background(p.chrome).BorderWidth(0, 0, 0, 1).BorderColor(p.border).Children(func() {
+		b := ui.ButtonBase(c.Key("commit-files-collapsed")).Fill().
+			Label(locales.DiffToggleCommitFiles()).Tooltip(tip)
+		hovered := b.Hovered()
+		if hovered {
+			b.Background(p.hover)
+		}
+		b.Transition(hoverFade)
+		if b.Clicked() {
+			a.post(a.toggleCommitFiles)
+		}
+		iconCol := p.muted
+		chevronCol := p.faint
+		if hovered {
+			iconCol = p.text
+			chevronCol = p.muted
+		}
+		b.Children(func() {
+			ui.Column(c).Fill().AlignItems(ui.Center).Padding(8, 2).Gap(5).Children(func() {
+				ui.Icon(c, iconChevronLeft).FontSize(11).TextColor(chevronCol).Shrink(0)
+				ui.Icon(c, iconListTree).FontSize(13).TextColor(iconCol).Shrink(0)
+				ui.Text(c, fmt.Sprint(len(v.files))).FontSize(10.5).FontWeight(600).TextColor(p.accent).
+					Padding(1, 5).Radius(8).Background(p.accent.Alpha(0.14)).SingleLine().Shrink(0)
+				if v.commit != nil && len(v.commit.stat) > 0 {
+					add, del := commitStatTotals(v.commit.stat)
+					if add > 0 {
+						ui.Text(c, "+"+compactStatCount(add)).FontSize(9.5).FontWeight(500).TextColor(p.added).SingleLine().Shrink(0)
+					}
+					if del > 0 {
+						ui.Text(c, "−"+compactStatCount(del)).FontSize(9.5).FontWeight(500).TextColor(p.removed).SingleLine().Shrink(0)
+					}
+				}
+			})
+		})
 	})
 }
 

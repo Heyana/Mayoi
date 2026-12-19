@@ -1,11 +1,14 @@
 package main
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"mayoi/locales"
 )
 
 // showTree spells the rows of a tree of files, a folder's name ending in
@@ -247,5 +250,56 @@ func TestCommitFileContextMenuReveal(t *testing.T) {
 	hs.settle()
 	if !slices.Equal(hs.h.revealed, []string{target}) {
 		t.Fatalf("scm commit file revealed in Finder %q, want [%q]", hs.h.revealed, target)
+	}
+}
+
+// When a commit's files panel is collapsed, a narrow right-edge strip stays
+// visible with the changed-file count and expands the panel on click; the
+// commit card's changed-files count also toggles the panel.
+func TestCommitFilesCollapsedRailAndCardToggle(t *testing.T) {
+	hs := newHarness(t, true)
+	hs.gitRepo()
+	a, tt := hs.a, hs.tt
+	a.window.SidebarClosed = true
+	a.showCommit(a.git.history[0], true)
+	hs.settleGit()
+	hs.settle()
+	v := a.activeTab().diff
+	if v == nil || len(v.files) == 0 {
+		t.Fatalf("no files in the commit's tab")
+	}
+	if a.window.CommitFilesOpen {
+		t.Fatalf("the panel starts open, want collapsed")
+	}
+	// The collapsed right-edge strip shows the changed-file count.
+	countText := fmt.Sprint(len(v.files))
+	if !tt.HasText(countText) {
+		t.Fatalf("collapsed rail missing file count %q: %q", countText, tt.Texts())
+	}
+	hs.shot("commit-files-collapsed")
+	// Clicking the collapsed rail expands the commit files panel.
+	if err := tt.Click(countText); err != nil {
+		t.Fatalf("click collapsed rail count %q: %v", countText, err)
+	}
+	hs.settle()
+	if !a.window.CommitFilesOpen || !tt.HasText("Hide Files") {
+		t.Fatalf("clicking collapsed rail did not open commit files panel")
+	}
+	// Clicking the commit card's changed-files chip collapses the panel again.
+	cardLabel := locales.CardFilesChanged(len(v.files))
+	if err := tt.Click(cardLabel); err != nil {
+		t.Fatalf("click commit card %q: %v", cardLabel, err)
+	}
+	hs.settle()
+	if a.window.CommitFilesOpen || tt.HasText("Hide Files") {
+		t.Fatalf("clicking commit card chip did not collapse commit files panel")
+	}
+	// Clicking it a second time expands the panel back.
+	if err := tt.Click(cardLabel); err != nil {
+		t.Fatalf("second click commit card %q: %v", cardLabel, err)
+	}
+	hs.settle()
+	if !a.window.CommitFilesOpen || !tt.HasText("Hide Files") {
+		t.Fatalf("second click on commit card chip did not reopen commit files panel")
 	}
 }

@@ -5,6 +5,7 @@ needs a `## <version>` section here, or its build fails.
 
 ## Unreleased
 
+- Collapsed commit file panels now stay docked as a slim right-edge status strip with file and `+/−` counts; clicking it or the commit card's file count toggles the panel.
 - Clicking the ahead (`↑`) or behind (`↓`) badge on a project rail row pushes or pulls directly without switching tabs.
 - Added **Open on Remote** to the project rail context menu and command palette (`git.openRepoOnRemote`).
 - Added **Compact View** (`view.compact`) and responsive narrow-width layout: in half-screen or narrow windows, the project rail and sidebar expand to fill the window while collapsing the right editor/diff area and keeping open tabs intact.
